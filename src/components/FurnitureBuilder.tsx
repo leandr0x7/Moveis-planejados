@@ -1,0 +1,1484 @@
+/**
+ * O estúdio: dono do estado do projeto e da navegação entre as telas.
+ *
+ * Telas:
+ *   - início     `HomeScreen`, com os projetos salvos e "Novo projeto";
+ *   - abertura   `FurnitureTypePicker`, tipo de móvel e medidas do módulo;
+ *   - editor     quatro passos, em ordem de trabalho:
+ *       1. Montar    peças + móvel em 3D/2D          (`PiecesPanel`)
+ *       2. Preços    quanto cobrar por cada item     (`PricingStep`)
+ *       3. Ambiente  o móvel na foto ou no cenário 3D (`ApresentacaoWorkspace`)
+ *       4. Proposta  texto, PDF e link do cliente     (`ApresentacaoWorkspace`)
+ *
+ * Toda alteração estrutural passa por `commit`, do `useHistoryState`, o que
+ * torna qualquer ação reversível por Ctrl+Z / botão Desfazer — inclusive os
+ * ajustes dos ambientes e dos preços.
+ */
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  clearManualPositionsForPiece,
+  computeAssembly,
+  manuallyMovedPieceIds,
+  placementKey,
+  resolveStructuralThickness,
+} from '../lib/assembly';
+import { LOCAL_HARDWARE, LOCAL_MATERIALS } from '../lib/catalogData';
+import { normalizeStyle } from '../lib/finishes';
+import { loadCatalog } from '../lib/catalogStore';
+import { formatCurrency } from '../lib/format';
+import {
+  ROLE_LABELS,
+  buildTemplatePieces,
+  frontSpecFor,
+  getFurnitureType,
+} from '../lib/furnitureTypes';
+import {
+  DEFAULT_CALIBRATION,
+  DEFAULT_FLOOR_PLACEMENT,
+  DEFAULT_LIGHTING,
+} from '../lib/perspective';
+import { EMPTY_BUSINESS, asBusinessInfo, loadBusinessProfile, saveBusinessProfile } from '../lib/profileStore';
+import { GRATIS_SUBSCRIPTION, isProjectLimitError, loadSubscription } from '../lib/subscription';
+import { PLAN_DEFS } from '../lib/plans';
+import { listClients } from '../lib/clientStore';
+import type { ImportedPiece } from '../lib/importPieces';
+import { suggestHardware } from '../lib/hardwareSuggest';
+import type { HardwareSuggestion } from '../lib/hardwareSuggest';
+import type { ClientRecord } from '../lib/clientStore';
+import { DEFAULT_TERMS, isDefaultTerms } from '../lib/terms';
+import { activateSlot, describeModules, flattenPieces, orderedModules } from '../lib/modules';
+import { buildGrid } from '../lib/gridCabinet';
+import type { GridSpec } from '../lib/gridCabinet';
+import { GridEditor } from './GridEditor';
+import type { GridApply } from './GridEditor';
+import type { StoredModule } from '../lib/modules';
+import type { CommercialTerms } from '../lib/terms';
+import type { SubscriptionState } from '../lib/subscription';
+import { loadProject, saveProject } from '../lib/projectStorage';
+import { calculateQuote } from '../lib/quote';
+import type { BusinessInfo } from '../lib/report';
+import { ROOM_PRESETS, createRoomSetup } from '../lib/rooms';
+import { isSupabaseConfigured } from '../lib/supabaseClient';
+import { useHistoryState } from '../hooks/useHistoryState';
+import { validateProfitMargin } from '../lib/validation';
+import type {
+  AmbientePhoto,
+  AmbienteScene,
+  ComponentInput,
+  FurniturePiece,
+  FurnitureStyle,
+  FurnitureTypeId,
+  Hardware,
+  HardwareSelection,
+  ManualPlacementMap,
+  Material,
+  ModuleDimensions,
+  PieceRole,
+  QuoteExtra,
+  RoomTypeId,
+} from '../types';
+import { AssemblyView } from './AssemblyView';
+import { FurnitureTypePicker } from './FurnitureTypePicker';
+import type { ProjectSetup } from './FurnitureTypePicker';
+import { HomeScreen } from './HomeScreen';
+import { PieceCanvas } from './PieceCanvas';
+import { HelpButton } from './HelpDialog';
+import { CutPlanView } from './CutPlanView';
+import { PlansDialog } from './PlansDialog';
+import { SettingsDialog } from './SettingsDialog';
+import type { SettingsTab } from './SettingsDialog';
+import { PiecesPanel } from './editor/PiecesPanel';
+import { PricingStep } from './editor/PricingStep';
+
+// O `three` é maior que todo o resto do app: só é baixado quando o usuário
+// abre a aba 3D ou os ambientes.
+const Furniture3D = lazy(() => import('./Furniture3D'));
+const ApresentacaoWorkspace = lazy(() => import('./ApresentacaoWorkspace'));
+
+type Screen = 'inicio' | 'abertura' | 'editor';
+type Step = 'montar' | 'precos' | 'ambiente' | 'proposta';
+type CanvasTab = 'montado' | 'pecas' | '3d' | 'corte';
+
+const STEPS: { id: Step; label: string }[] = [
+  { id: 'montar', label: 'Montar' },
+  { id: 'precos', label: 'Preços' },
+  { id: 'ambiente', label: 'Ambiente' },
+  { id: 'proposta', label: 'Proposta' },
+];
+
+const CANVAS_TABS: { id: CanvasTab; label: string }[] = [
+  { id: '3d', label: '3D' },
+  { id: 'montado', label: 'Montado 2D' },
+  { id: 'pecas', label: 'Peças soltas' },
+  { id: 'corte', label: 'Corte' },
+];
+
+/**
+ * Estado versionado do projeto. Tudo que está aqui entra no histórico de
+ * desfazer/refazer; o que fica fora (nome, cliente, margem, texto da proposta)
+ * são preferências e textos, não estrutura do móvel.
+ */
+interface ProjectState {
+  /** Módulo ativo: id e nome. Os outros ficam em `otherModules`. */
+  moduleId: string;
+  moduleName: string;
+  otherModules: StoredModule[];
+  /** Posição do módulo ativo na lista inteira (0 = primeiro). */
+  activeSlot: number;
+  furnitureType: FurnitureTypeId;
+  module: ModuleDimensions;
+  structuralMaterialId: string;
+  pieces: FurniturePiece[];
+  /** Móvel em grade (closet): descreve colunas e células; as peças saem dela. */
+  grid: GridSpec | null;
+  hardwareSelections: HardwareSelection[];
+  manualPositions: ManualPlacementMap;
+  scenes: AmbienteScene[];
+  quoteExtras: QuoteExtra[];
+  /** Acabamento, puxador e detalhes: só aparência. */
+  style: FurnitureStyle;
+}
+
+const INITIAL_PROJECT: ProjectState = {
+  moduleId: 'm-1',
+  moduleName: getFurnitureType('armario_2_portas').name,
+  otherModules: [],
+  activeSlot: 0,
+  furnitureType: 'armario_2_portas',
+  module: getFurnitureType('armario_2_portas').defaultModule,
+  structuralMaterialId: '',
+  pieces: [],
+  grid: null,
+  hardwareSelections: [],
+  manualPositions: {},
+  scenes: [],
+  quoteExtras: [],
+  style: normalizeStyle(getFurnitureType('armario_2_portas').defaultStyle),
+};
+
+const DEFAULT_PROJECT_NAME = 'Novo Projeto';
+
+/** O módulo ativo do projeto, na forma em que fica guardado na lista de módulos. */
+function storedOf(state: ProjectState): StoredModule {
+  return {
+    id: state.moduleId,
+    name: state.moduleName,
+    furnitureType: state.furnitureType,
+    module: state.module,
+    structuralMaterialId: state.structuralMaterialId,
+    manualPositions: state.manualPositions,
+    style: state.style,
+    pieces: state.pieces,
+    grid: state.grid,
+  };
+}
+
+/** Torna `active` o módulo ativo do projeto, com os demais guardados em `others`. */
+function withActive(state: ProjectState, active: StoredModule, others: StoredModule[], activeSlot: number): ProjectState {
+  return {
+    ...state,
+    moduleId: active.id,
+    moduleName: active.name,
+    otherModules: others,
+    activeSlot,
+    furnitureType: active.furnitureType,
+    module: active.module,
+    structuralMaterialId: active.structuralMaterialId,
+    manualPositions: active.manualPositions,
+    style: active.style,
+    pieces: active.pieces,
+    grid: active.grid ?? null,
+  };
+}
+
+function CanvasLoading({ label }: { label: string }) {
+  return (
+    <div className="flex h-full w-full items-center justify-center rounded-xl border border-slate-200 bg-white text-sm text-slate-500">
+      {label}
+    </div>
+  );
+}
+
+function generateId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return crypto.randomUUID();
+  }
+  return `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+export function FurnitureBuilder() {
+  const [materials, setMaterials] = useState<Material[]>(LOCAL_MATERIALS);
+  const [hardwareCatalog, setHardwareCatalog] = useState<Hardware[]>(LOCAL_HARDWARE);
+  const [business, setBusiness] = useState<BusinessInfo>(EMPTY_BUSINESS);
+  const [subscription, setSubscription] = useState<SubscriptionState>(GRATIS_SUBSCRIPTION);
+  const [showPlans, setShowPlans] = useState(false);
+
+  const {
+    state: project,
+    commit,
+    reset,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+    undoLabel,
+    redoLabel,
+  } = useHistoryState<ProjectState>(INITIAL_PROJECT);
+  const {
+    moduleId,
+    moduleName,
+    otherModules,
+    activeSlot,
+    furnitureType,
+    module,
+    structuralMaterialId,
+    pieces,
+    grid,
+    hardwareSelections,
+    manualPositions,
+    scenes,
+    quoteExtras,
+    style,
+  } = project;
+
+  const [screen, setScreen] = useState<Screen>('inicio');
+  const [step, setStep] = useState<Step>('montar');
+  const [canvasTab, setCanvasTab] = useState<CanvasTab>('3d');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  /** De onde veio a tela de abertura: define para onde "Cancelar" volta. */
+  const [openedFromEditor, setOpenedFromEditor] = useState(false);
+  // A tela de abertura está criando um módulo novo (e não trocando o do projeto).
+  const [addingModule, setAddingModule] = useState(false);
+  // Editor de grade aberto: criando um módulo novo ou refazendo o ativo.
+  const [gridEditor, setGridEditor] = useState<'add' | 'replace' | null>(null);
+  const [gridInDb, setGridInDb] = useState(false);
+
+  const [selectedPieceId, setSelectedPieceId] = useState<string | null>(null);
+  const [profitMarginPercent, setProfitMarginPercent] = useState(30);
+  const [showItemPrices, setShowItemPrices] = useState(true);
+  const [proposalIntro, setProposalIntro] = useState('');
+  const [terms, setTerms] = useState<CommercialTerms>(DEFAULT_TERMS);
+  // O projeto já tem `terms` gravado no banco (para poder apagar ao voltar ao padrão).
+  const [termsInDb, setTermsInDb] = useState(false);
+  const [extraInDb, setExtraInDb] = useState(false);
+  const [clients, setClients] = useState<ClientRecord[]>([]);
+  const [clientId, setClientId] = useState<string | null>(null);
+  const [clientInDb, setClientInDb] = useState(false);
+  const [projectName, setProjectName] = useState(DEFAULT_PROJECT_NAME);
+  const [clientName, setClientName] = useState('');
+
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+
+  const reloadCatalog = useCallback(async () => {
+    try {
+      const catalog = await loadCatalog();
+      setMaterials(catalog.materials);
+      setHardwareCatalog(catalog.hardware);
+    } catch {
+      // Mantém o catálogo que já está na tela.
+    }
+  }, []);
+
+  const reloadSubscription = useCallback(() => {
+    loadSubscription()
+      .then(setSubscription)
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    void reloadCatalog();
+    loadBusinessProfile()
+      .then(setBusiness)
+      .catch(() => undefined);
+    reloadSubscription();
+    void listClients().then(setClients);
+  }, [reloadCatalog, reloadSubscription]);
+
+  // Ctrl+Z desfaz e Ctrl+Shift+Z (ou Ctrl+Y) refaz. Dentro de campos de texto
+  // o atalho é deixado para o próprio navegador, que desfaz a digitação.
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const target = event.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+
+      const key = event.key.toLowerCase();
+      if (key === 'z' && !event.shiftKey) {
+        event.preventDefault();
+        undo();
+      } else if ((key === 'z' && event.shiftKey) || key === 'y') {
+        event.preventDefault();
+        redo();
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [undo, redo]);
+
+  const materialLookup = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
+
+  const structuralThickness = useMemo(
+    () =>
+      resolveStructuralThickness(
+        pieces,
+        materials,
+        materialLookup.get(structuralMaterialId)?.thickness_mm,
+      ),
+    [pieces, materials, materialLookup, structuralMaterialId],
+  );
+
+  const typeDefinition = getFurnitureType(furnitureType);
+  const frontSpec = useMemo(() => frontSpecFor(typeDefinition), [typeDefinition]);
+
+  // Móvel em grade: as posições exatas das peças saem da própria grade.
+  const gridBuild = useMemo(
+    () =>
+      grid
+        ? buildGrid({
+            spec: grid,
+            width_mm: module.width_mm,
+            height_mm: module.height_mm,
+            depth_mm: module.depth_mm,
+            thickness_mm: structuralThickness,
+          })
+        : null,
+    [grid, module, structuralThickness],
+  );
+
+  const gridRods = useMemo(
+    () =>
+      gridBuild?.cells
+        .filter((cell) => cell.type === 'cabide')
+        .map((cell) => ({ x_mm: cell.x + 15, y_mm: cell.y + 60, length_mm: cell.w - 30 })),
+    [gridBuild],
+  );
+
+  const assembly = useMemo(
+    () =>
+      computeAssembly(pieces, module, materials, {
+        thicknessMm: structuralThickness,
+        manualPositions,
+        fixedPositions: gridBuild?.positions,
+        quietUnplaced: Boolean(gridBuild),
+        layout: frontSpec.layout,
+      }),
+    [pieces, module, materials, structuralThickness, manualPositions, frontSpec, gridBuild],
+  );
+
+  const movedPieceIds = useMemo(() => manuallyMovedPieceIds(manualPositions), [manualPositions]);
+
+  // Projeto inteiro: todos os módulos na ordem, e as peças de todos juntas.
+  const allModules = useMemo(
+    () =>
+      orderedModules(
+        { id: moduleId, name: moduleName, furnitureType, module, structuralMaterialId, manualPositions, style, pieces, grid },
+        otherModules,
+        activeSlot,
+      ),
+    [moduleId, moduleName, furnitureType, module, structuralMaterialId, manualPositions, style, pieces, grid, otherModules, activeSlot],
+  );
+  const allPieces = useMemo(() => flattenPieces(allModules), [allModules]);
+  const moduleSummary = useMemo(
+    () => (allModules.length > 1 ? describeModules(allModules) : null),
+    [allModules],
+  );
+
+  const hardwareSuggestions = useMemo(
+    () => suggestHardware(allModules, hardwareCatalog, materials),
+    [allModules, hardwareCatalog, materials],
+  );
+
+  const quote = useMemo(
+    () =>
+      calculateQuote({
+        pieces: allPieces,
+        materials,
+        hardwareSelections,
+        hardwareCatalog,
+        profitMarginPercent,
+        extras: quoteExtras,
+      }),
+    [allPieces, materials, hardwareSelections, hardwareCatalog, profitMarginPercent, quoteExtras],
+  );
+
+  const unitPriceByPieceId = useMemo(
+    () =>
+      new Map(quote.lines.filter((line) => line.kind === 'peca').map((line) => [line.id, line.unitPrice])),
+    [quote],
+  );
+
+  const businessInfo = useMemo(() => asBusinessInfo(business), [business]);
+
+  // -------------------------------------------------------------------------
+  // Início e abertura de projeto
+  // -------------------------------------------------------------------------
+
+  function handleNewProject() {
+    reset(() => INITIAL_PROJECT, 'novo projeto');
+    setProjectId(null);
+    setProjectName(DEFAULT_PROJECT_NAME);
+    setClientName('');
+    setProposalIntro('');
+    setTerms(DEFAULT_TERMS);
+    setTermsInDb(false);
+    setExtraInDb(false);
+    setGridInDb(false);
+    setClientId(null);
+    setClientInDb(false);
+    setShowItemPrices(true);
+    setSelectedPieceId(null);
+    setSavedAt(null);
+    setSaveError(null);
+    setOpenedFromEditor(false);
+    setScreen('abertura');
+  }
+
+  /** Guarda o módulo ativo na lista e abre o novo no seu lugar. */
+  function handleConfirmAddModule(setup: ProjectSetup) {
+    const thickness = materialLookup.get(setup.materialId)?.thickness_mm ?? 18;
+    const name = getFurnitureType(setup.furnitureType).name;
+    commit((previous) => {
+      const ordered = orderedModules(storedOf(previous), previous.otherModules, previous.activeSlot);
+      const sameType = ordered.filter((entry) => entry.furnitureType === setup.furnitureType).length;
+      const created: StoredModule[] = Array.from({ length: Math.max(setup.repeat ?? 1, 1) }, (_, index) => ({
+        id: generateId(),
+        name: sameType + index > 0 ? `${name} ${sameType + index + 1}` : name,
+        furnitureType: setup.furnitureType,
+        module: setup.module,
+        structuralMaterialId: setup.materialId,
+        manualPositions: {},
+        style: setup.style,
+        grid: null,
+        pieces: setup.generatePieces
+          ? buildTemplatePieces(setup.furnitureType, setup.module, thickness).map((template) => ({
+              ...template,
+              id: generateId(),
+              material_id: setup.materialId,
+            }))
+          : [],
+      }));
+      const next = activateSlot([...ordered, ...created], ordered.length);
+      return withActive(previous, next.active, next.others, next.activeSlot);
+    }, `adicionar módulo ${name}`);
+    setAddingModule(false);
+    setSelectedPieceId(null);
+    setStep('montar');
+    setCanvasTab('3d');
+    setScreen('editor');
+  }
+
+  function switchToSlot(slot: number, label: string) {
+    commit((previous) => {
+      const ordered = orderedModules(storedOf(previous), previous.otherModules, previous.activeSlot);
+      const next = activateSlot(ordered, slot);
+      return withActive(previous, next.active, next.others, next.activeSlot);
+    }, label);
+    setSelectedPieceId(null);
+  }
+
+  function handleRemoveModule() {
+    if (otherModules.length === 0) return;
+    if (!window.confirm(`Remover o módulo "${moduleName}" e as peças dele?`)) return;
+    commit((previous) => {
+      // Os outros seguem na ordem; o vizinho passa a ser o ativo.
+      const remaining = previous.otherModules;
+      const next = activateSlot(remaining, Math.min(previous.activeSlot, remaining.length - 1));
+      return withActive(previous, next.active, next.others, next.activeSlot);
+    }, `remover módulo ${moduleName}`);
+    setSelectedPieceId(null);
+  }
+
+  function handleRenameModule(name: string) {
+    commit((previous) => ({ ...previous, moduleName: name }), 'renomear módulo', 'modulo-nome');
+  }
+
+  /**
+   * Aplica uma grade (closet): gera as peças e guarda a descrição. `add` cria um
+   * módulo novo; `replace` refaz o módulo ativo, mantendo o preço e o material
+   * das peças que continuam existindo.
+   */
+  function handleApplyGrid(result: GridApply) {
+    const spec: GridSpec = { ...result.spec, seed: result.spec.seed || generateId() };
+    const build = buildGrid({
+      spec,
+      width_mm: result.module.width_mm,
+      height_mm: result.module.height_mm,
+      depth_mm: result.module.depth_mm,
+      thickness_mm: materialLookup.get(result.materialId)?.thickness_mm ?? 18,
+    });
+    const makePieces = (previousPieces: FurniturePiece[]): FurniturePiece[] => {
+      const before = new Map(previousPieces.map((piece) => [piece.id, piece]));
+      return build.pieces.map((piece) => ({
+        ...piece,
+        material_id: before.get(piece.id)?.material_id ?? result.materialId,
+        unit_price: before.get(piece.id)?.unit_price ?? null,
+      }));
+    };
+    const gridStyle = normalizeStyle({ ...result.style, decor: false });
+
+    commit((previous) => {
+      if (result.mode === 'replace') {
+        return {
+          ...previous,
+          moduleName: result.name || previous.moduleName,
+          furnitureType: 'personalizado',
+          module: result.module,
+          structuralMaterialId: result.materialId,
+          style: previous.grid ? previous.style : gridStyle,
+          manualPositions: {},
+          grid: spec,
+          pieces: makePieces(previous.grid ? previous.pieces : []),
+        };
+      }
+      const ordered = orderedModules(storedOf(previous), previous.otherModules, previous.activeSlot);
+      const created: StoredModule = {
+        id: generateId(),
+        name: result.name || 'Closet',
+        furnitureType: 'personalizado',
+        module: result.module,
+        structuralMaterialId: result.materialId,
+        manualPositions: {},
+        style: gridStyle,
+        grid: spec,
+        pieces: makePieces([]),
+      };
+      const next = activateSlot([...ordered, created], ordered.length);
+      return withActive(previous, next.active, next.others, next.activeSlot);
+    }, result.mode === 'replace' ? 'editar grade' : 'adicionar closet em grade');
+
+    setGridEditor(null);
+    setSelectedPieceId(null);
+    setStep('montar');
+    setCanvasTab('3d');
+  }
+
+  function handleConfirmSetup(setup: ProjectSetup) {
+    if (addingModule) {
+      handleConfirmAddModule(setup);
+      return;
+    }
+    setProjectName(setup.projectName);
+
+    commit((previous) => {
+      if (!setup.generatePieces) {
+        return {
+          ...previous,
+          moduleName: getFurnitureType(setup.furnitureType).name,
+          furnitureType: setup.furnitureType,
+          module: setup.module,
+          structuralMaterialId: setup.materialId,
+          style: setup.style,
+          grid: null,
+        };
+      }
+
+      const thickness = materialLookup.get(setup.materialId)?.thickness_mm ?? 18;
+      const templates = buildTemplatePieces(setup.furnitureType, setup.module, thickness);
+      return {
+        ...previous,
+        moduleName: getFurnitureType(setup.furnitureType).name,
+        furnitureType: setup.furnitureType,
+        module: setup.module,
+        structuralMaterialId: setup.materialId,
+        style: setup.style,
+        grid: null,
+        pieces: templates.map((template) => ({
+          ...template,
+          id: generateId(),
+          material_id: setup.materialId,
+        })),
+        manualPositions: {},
+      };
+    }, `gerar ${getFurnitureType(setup.furnitureType).name}`);
+
+    setSelectedPieceId(null);
+    setStep('montar');
+    // Abre direto no 3D depois de gerar — era fácil gerar o móvel e ficar
+    // só na planta 2D sem perceber que o volume existia.
+    setCanvasTab('3d');
+    setScreen('editor');
+  }
+
+  async function handleOpenProject(id: string) {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const loaded = await loadProject(id);
+      setProjectId(loaded.id);
+      setProjectName(loaded.name);
+      setClientName(loaded.clientName ?? '');
+      setProfitMarginPercent(loaded.profitMarginPercent);
+      setShowItemPrices(loaded.showItemPrices);
+      setProposalIntro(loaded.proposalIntro);
+      setTerms(loaded.terms ?? DEFAULT_TERMS);
+      setTermsInDb(loaded.terms !== null);
+      setExtraInDb(loaded.extraModules !== null);
+      setGridInDb(loaded.grid !== null);
+      setClientId(loaded.clientId);
+      setClientInDb(loaded.clientId !== null);
+      setSelectedPieceId(null);
+      reset(
+        () => ({
+          moduleId: loaded.extraModules?.activeId ?? 'm-1',
+          moduleName: loaded.extraModules?.activeName || getFurnitureType(loaded.furnitureType).name,
+          otherModules: (loaded.extraModules?.others ?? []).map((entry) => ({
+            ...entry,
+            style: normalizeStyle(entry.style, getFurnitureType(entry.furnitureType).defaultStyle),
+          })),
+          activeSlot: loaded.extraModules?.activeSlot ?? 0,
+          grid: loaded.grid,
+          furnitureType: loaded.furnitureType,
+          module: loaded.module,
+          structuralMaterialId: loaded.structuralMaterialId,
+          pieces: loaded.pieces,
+          hardwareSelections: loaded.hardwareSelections,
+          manualPositions: loaded.manualPositions,
+          scenes: loaded.scenes,
+          quoteExtras: loaded.quoteExtras,
+          style: normalizeStyle(loaded.style, getFurnitureType(loaded.furnitureType).defaultStyle),
+        }),
+        `abrir ${loaded.name}`,
+      );
+      setStep('montar');
+      setCanvasTab('3d');
+      setScreen('editor');
+    } catch (cause) {
+      setSaveError(cause instanceof Error ? cause.message : 'Falha ao abrir o projeto.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Peças
+  // -------------------------------------------------------------------------
+
+  function handleAddPiece(candidate: ComponentInput) {
+    const newPiece: FurniturePiece = { id: generateId(), ...candidate };
+    commit(
+      (previous) => ({ ...previous, pieces: [...previous.pieces, newPiece] }),
+      `adicionar ${newPiece.name}`,
+    );
+    setSelectedPieceId(newPiece.id);
+  }
+
+  function handleImportPieces(rows: ImportedPiece[]) {
+    const materialId = structuralMaterialId || materials[0]?.id || '';
+    const thickness = materialLookup.get(materialId)?.thickness_mm ?? 18;
+    const created: FurniturePiece[] = rows.map((row) => ({
+      id: generateId(),
+      name: row.name,
+      role: row.role,
+      width_mm: row.width_mm,
+      height_mm: row.height_mm,
+      depth_mm: thickness,
+      material_id: materialId,
+      quantity: row.quantity,
+    }));
+    commit((previous) => ({ ...previous, pieces: [...previous.pieces, ...created] }), `importar ${created.length} peças`);
+  }
+
+  function handleRemovePiece(id: string) {
+    const removed = pieces.find((piece) => piece.id === id);
+    commit(
+      (previous) => ({
+        ...previous,
+        pieces: previous.pieces.filter((piece) => piece.id !== id),
+        manualPositions: clearManualPositionsForPiece(previous.manualPositions, id),
+      }),
+      `remover ${removed?.name ?? 'peça'}`,
+    );
+    setSelectedPieceId((current) => (current === id ? null : current));
+  }
+
+  function handleDuplicatePiece(id: string) {
+    const source = pieces.find((piece) => piece.id === id);
+    if (!source) return;
+    commit(
+      (previous) => {
+        const original = previous.pieces.find((piece) => piece.id === id);
+        if (!original) return previous;
+        return { ...previous, pieces: [...previous.pieces, { ...original, id: generateId() }] };
+      },
+      `duplicar ${source.name}`,
+    );
+  }
+
+  /** Gira a peça 90°: largura e altura trocam de lugar. */
+  function handleRotatePiece(id: string) {
+    const target = pieces.find((piece) => piece.id === id);
+    commit(
+      (previous) => ({
+        ...previous,
+        pieces: previous.pieces.map((piece) =>
+          piece.id === id ? { ...piece, width_mm: piece.height_mm, height_mm: piece.width_mm } : piece,
+        ),
+        manualPositions: clearManualPositionsForPiece(previous.manualPositions, id),
+      }),
+      `girar ${target?.name ?? 'peça'}`,
+    );
+  }
+
+  function handleChangePieceRole(id: string, role: PieceRole) {
+    const target = pieces.find((piece) => piece.id === id);
+    commit(
+      (previous) => ({
+        ...previous,
+        pieces: previous.pieces.map((piece) => (piece.id === id ? { ...piece, role } : piece)),
+      }),
+      `papel de ${target?.name ?? 'peça'} → ${ROLE_LABELS[role]}`,
+    );
+  }
+
+  function handleChangePieceUnitPrice(id: string, price: number | null) {
+    const target = allPieces.find((piece) => piece.id === id);
+    commit(
+      (previous) => ({
+        ...previous,
+        pieces: previous.pieces.map((piece) =>
+          piece.id === id ? { ...piece, unit_price: price } : piece,
+        ),
+        otherModules: previous.otherModules.map((entry) => ({
+          ...entry,
+          pieces: entry.pieces.map((piece) => (piece.id === id ? { ...piece, unit_price: price } : piece)),
+        })),
+      }),
+      `valor de ${target?.name ?? 'peça'}`,
+      `preco:${id}`,
+    );
+  }
+
+  function handleMovePlacement(pieceId: string, unitIndex: number, x_mm: number, y_mm: number) {
+    const moved = pieces.find((piece) => piece.id === pieceId);
+    const key = placementKey(pieceId, unitIndex);
+    commit(
+      (previous) => ({
+        ...previous,
+        manualPositions: {
+          ...previous.manualPositions,
+          [key]: { x_mm: Math.round(x_mm), y_mm: Math.round(y_mm) },
+        },
+      }),
+      `mover ${moved?.name ?? 'peça'}`,
+    );
+  }
+
+  function handleResetPlacement(pieceId: string, unitIndex: number) {
+    const target = pieces.find((piece) => piece.id === pieceId);
+    const key = placementKey(pieceId, unitIndex);
+    commit(
+      (previous) => {
+        if (!(key in previous.manualPositions)) return previous;
+        const next = { ...previous.manualPositions };
+        delete next[key];
+        return { ...previous, manualPositions: next };
+      },
+      `voltar ${target?.name ?? 'peça'} ao encaixe`,
+    );
+  }
+
+  function handleResetPiecePlacements(pieceId: string) {
+    const target = pieces.find((piece) => piece.id === pieceId);
+    commit(
+      (previous) => ({
+        ...previous,
+        manualPositions: clearManualPositionsForPiece(previous.manualPositions, pieceId),
+      }),
+      `voltar ${target?.name ?? 'peça'} ao encaixe`,
+    );
+  }
+
+  function handleResetAllPlacements() {
+    commit(
+      (previous) => ({ ...previous, manualPositions: {} }),
+      'restaurar posições automáticas',
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Preços: ferragens, extras e margem
+  // -------------------------------------------------------------------------
+
+  function handleAddHardware(candidate: HardwareSelection) {
+    const hardwareName =
+      hardwareCatalog.find((item) => item.id === candidate.hardware_id)?.name ?? 'ferragem';
+
+    commit((previous) => {
+      const existingIndex = previous.hardwareSelections.findIndex(
+        (selection) => selection.hardware_id === candidate.hardware_id,
+      );
+      if (existingIndex >= 0) {
+        const next = [...previous.hardwareSelections];
+        next[existingIndex] = {
+          ...next[existingIndex],
+          quantity: next[existingIndex].quantity + candidate.quantity,
+        };
+        return { ...previous, hardwareSelections: next };
+      }
+      return { ...previous, hardwareSelections: [...previous.hardwareSelections, candidate] };
+    }, `adicionar ${hardwareName}`);
+  }
+
+  function handleApplyHardware(suggestions: HardwareSuggestion[]) {
+    commit((previous) => {
+      const byId = new Map(previous.hardwareSelections.map((selection) => [selection.hardware_id, selection]));
+      for (const item of suggestions) byId.set(item.hardware_id, { hardware_id: item.hardware_id, quantity: item.quantity });
+      return { ...previous, hardwareSelections: [...byId.values()] };
+    }, 'aplicar ferragens sugeridas');
+  }
+
+  function handleRemoveHardware(hardwareId: string) {
+    const hardwareName = hardwareCatalog.find((item) => item.id === hardwareId)?.name ?? 'ferragem';
+    commit(
+      (previous) => ({
+        ...previous,
+        hardwareSelections: previous.hardwareSelections.filter(
+          (selection) => selection.hardware_id !== hardwareId,
+        ),
+      }),
+      `remover ${hardwareName}`,
+    );
+  }
+
+  function handleAddExtra(label: string, value: number) {
+    commit(
+      (previous) => ({
+        ...previous,
+        quoteExtras: [...previous.quoteExtras, { id: generateId(), label, value }],
+      }),
+      `adicionar ${label}`,
+    );
+  }
+
+  function handleUpdateExtra(id: string, patch: Partial<Pick<QuoteExtra, 'label' | 'value'>>) {
+    commit(
+      (previous) => ({
+        ...previous,
+        quoteExtras: previous.quoteExtras.map((extra) =>
+          extra.id === id ? { ...extra, ...patch } : extra,
+        ),
+      }),
+      'editar serviço',
+      `extra:${id}`,
+    );
+  }
+
+  function handleRemoveExtra(id: string) {
+    const label = quoteExtras.find((extra) => extra.id === id)?.label ?? 'serviço';
+    commit(
+      (previous) => ({
+        ...previous,
+        quoteExtras: previous.quoteExtras.filter((extra) => extra.id !== id),
+      }),
+      `remover ${label}`,
+    );
+  }
+
+  function handleChangeStyle(patch: Partial<FurnitureStyle>) {
+    commit((previous) => ({ ...previous, style: { ...previous.style, ...patch } }), 'acabamento', 'estilo');
+  }
+
+  function handleMarginChange(value: number) {
+    const check = validateProfitMargin(value);
+    setProfitMarginPercent(check.valid ? value : Math.min(Math.max(value || 0, 0), 500));
+  }
+
+  // -------------------------------------------------------------------------
+  // Ambientes (slides da apresentação)
+  // -------------------------------------------------------------------------
+
+  function handleAddScene(photo: AmbientePhoto) {
+    const scene: AmbienteScene = {
+      id: generateId(),
+      title: `Ambiente ${scenes.length + 1}`,
+      note: '',
+      photo,
+      camera: { ...DEFAULT_CALIBRATION },
+      placement: { ...DEFAULT_FLOOR_PLACEMENT },
+      lighting: { ...DEFAULT_LIGHTING },
+    };
+    commit(
+      (previous) => ({ ...previous, scenes: [...previous.scenes, scene] }),
+      `adicionar ${scene.title}`,
+    );
+  }
+
+  function handleAddRoomScene(type: RoomTypeId) {
+    const scene: AmbienteScene = {
+      id: generateId(),
+      title: ROOM_PRESETS[type].label,
+      note: '',
+      photo: null,
+      camera: { ...DEFAULT_CALIBRATION },
+      placement: { ...DEFAULT_FLOOR_PLACEMENT },
+      lighting: { ...DEFAULT_LIGHTING },
+      room: createRoomSetup(type, module),
+    };
+    commit(
+      (previous) => ({ ...previous, scenes: [...previous.scenes, scene] }),
+      `adicionar ${scene.title}`,
+    );
+  }
+
+  function handleUpdateScene(
+    id: string,
+    patch: Partial<AmbienteScene>,
+    label: string,
+    coalesceKey?: string,
+  ) {
+    commit(
+      (previous) => ({
+        ...previous,
+        scenes: previous.scenes.map((scene) => (scene.id === id ? { ...scene, ...patch } : scene)),
+      }),
+      label,
+      coalesceKey,
+    );
+  }
+
+  function handleRemoveScene(id: string) {
+    const title = scenes.find((scene) => scene.id === id)?.title ?? 'ambiente';
+    commit(
+      (previous) => ({ ...previous, scenes: previous.scenes.filter((scene) => scene.id !== id) }),
+      `remover ${title}`,
+    );
+  }
+
+  function handleReorderScene(id: string, direction: -1 | 1) {
+    commit((previous) => {
+      const index = previous.scenes.findIndex((scene) => scene.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= previous.scenes.length) return previous;
+      const reordered = [...previous.scenes];
+      [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
+      return { ...previous, scenes: reordered };
+    }, 'reordenar ambientes');
+  }
+
+  // -------------------------------------------------------------------------
+  // Persistência
+  // -------------------------------------------------------------------------
+
+  /**
+   * Salva e devolve o id do projeto. Publicar depende disso: o link do cliente
+   * aponta para um projeto que precisa existir no banco.
+   */
+  async function persistProject(): Promise<string> {
+    const result = await saveProject({
+      projectId,
+      clientId: clientId !== null ? clientId : clientInDb ? null : undefined,
+      grid: grid !== null ? grid : gridInDb ? null : undefined,
+      name: projectName,
+      clientName: clientName.trim() === '' ? null : clientName.trim(),
+      furnitureType,
+      module,
+      structuralMaterialId,
+      profitMarginPercent,
+      totalCost: quote.total,
+      pieces,
+      extraModules:
+        otherModules.length > 0
+          ? { activeId: moduleId, activeName: moduleName, activeSlot, others: otherModules }
+          : extraInDb
+            ? null
+            : undefined,
+      hardwareSelections,
+      manualPositions,
+      scenes,
+      quoteExtras,
+      showItemPrices,
+      proposalIntro,
+      terms: !isDefaultTerms(terms) ? terms : termsInDb ? null : undefined,
+      style,
+    });
+    setTermsInDb(!isDefaultTerms(terms));
+    setExtraInDb(otherModules.length > 0);
+    setClientInDb(clientId !== null);
+    setGridInDb(grid !== null);
+
+    setProjectId(result.projectId);
+    setSavedAt(new Date().toISOString());
+
+    // As fotos que subiram ganharam caminho no Storage; guardar isso evita
+    // reenviar a mesma imagem no próximo salvamento.
+    const changed = result.scenes.some(
+      (scene, index) =>
+        scene.photo?.storagePath !== scenes[index]?.photo?.storagePath ||
+        scene.aiImage?.storagePath !== scenes[index]?.aiImage?.storagePath,
+    );
+    if (changed) {
+      commit((previous) => ({ ...previous, scenes: result.scenes }), 'salvar projeto');
+    }
+
+    return result.projectId;
+  }
+
+  async function handleSaveProject() {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await persistProject();
+    } catch (cause) {
+      setSaveError(
+        cause instanceof Error && isProjectLimitError(cause)
+          ? `Seu plano ${subscription.plan} chegou no limite de projetos salvos. Apague um projeto ou assine um plano com mais espaço.`
+          : cause instanceof Error
+            ? cause.message
+            : 'Falha ao salvar.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSaveBusiness(next: BusinessInfo) {
+    await saveBusinessProfile(next);
+    setBusiness(next);
+  }
+
+  // -------------------------------------------------------------------------
+  // Telas
+  // -------------------------------------------------------------------------
+
+  const settingsDialog =
+    settingsTab !== null ? (
+      <SettingsDialog
+        initialTab={settingsTab}
+        materials={materials}
+        hardware={hardwareCatalog}
+        business={business}
+        showTeamTab={subscription.plan === 'empresarial'}
+        onSaveBusiness={handleSaveBusiness}
+        onCatalogChanged={() => void reloadCatalog()}
+        onClose={() => setSettingsTab(null)}
+      />
+    ) : null;
+
+  const plansDialog = showPlans ? (
+    <PlansDialog
+      subscription={subscription}
+      onClose={() => setShowPlans(false)}
+      onChanged={() => {
+        reloadSubscription();
+        setShowPlans(false);
+      }}
+    />
+  ) : null;
+
+  if (screen === 'inicio') {
+    return (
+      <>
+        <HomeScreen
+          draftName={pieces.length > 0 || projectId ? projectName : null}
+          onContinueDraft={() => setScreen('editor')}
+          onNew={handleNewProject}
+          onOpen={(id) => void handleOpenProject(id)}
+          onOpenSettings={setSettingsTab}
+          onOpenPlans={() => setShowPlans(true)}
+        />
+        {settingsDialog}
+        {plansDialog}
+      </>
+    );
+  }
+
+  if (screen === 'abertura') {
+    return (
+      <FurnitureTypePicker
+        addingModule={addingModule}
+        materials={materials}
+        initialProjectName={projectName}
+        initialFurnitureType={furnitureType}
+        initialModule={module}
+        initialMaterialId={structuralMaterialId || materials[0]?.id || ''}
+        initialStyle={style}
+        canCancel
+        onCancel={() => {
+          setAddingModule(false);
+          setScreen(openedFromEditor ? 'editor' : 'inicio');
+        }}
+        onConfirm={handleConfirmSetup}
+      />
+    );
+  }
+
+  const stepIndex = STEPS.findIndex((item) => item.id === step);
+
+  return (
+    <div className="flex h-screen w-full flex-col bg-slate-50 text-slate-900">
+      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-slate-200 bg-white px-5 py-2.5">
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setScreen('inicio')}
+            title="Voltar aos projetos"
+            className="rounded-md px-2 py-1.5 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+          >
+            ← Projetos
+          </button>
+          <div className="min-w-0">
+            <input
+              value={projectName}
+              onChange={(event) => setProjectName(event.target.value)}
+              aria-label="Nome do projeto"
+              className="w-full max-w-[16rem] border-none bg-transparent text-base font-semibold text-slate-900 outline-none focus:underline"
+            />
+            <p className="truncate text-xs text-slate-500">
+              {typeDefinition.name} · {Math.round(module.width_mm)}×{Math.round(module.height_mm)}×
+              {Math.round(module.depth_mm)}mm
+            </p>
+          </div>
+        </div>
+
+        <nav aria-label="Passos do projeto" className="flex items-center gap-1">
+          {STEPS.map((item, index) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setStep(item.id)}
+              aria-current={step === item.id ? 'step' : undefined}
+              className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
+                step === item.id
+                  ? 'bg-slate-900 text-white'
+                  : index < stepIndex
+                    ? 'text-slate-700 hover:bg-slate-100'
+                    : 'text-slate-500 hover:bg-slate-100'
+              }`}
+            >
+              <span
+                className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] ${
+                  step === item.id ? 'bg-white text-slate-900' : 'bg-slate-200 text-slate-600'
+                }`}
+              >
+                {index + 1}
+              </span>
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={undo}
+            disabled={!canUndo}
+            title={canUndo ? `Desfazer: ${undoLabel} (Ctrl+Z)` : 'Nada para desfazer'}
+            className="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+          >
+            ↶ Desfazer
+          </button>
+          <button
+            type="button"
+            onClick={redo}
+            disabled={!canRedo}
+            title={canRedo ? `Refazer: ${redoLabel} (Ctrl+Shift+Z)` : 'Nada para refazer'}
+            className="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+          >
+            ↷ Refazer
+          </button>
+          {isSupabaseConfigured ? (
+            <button
+              type="button"
+              onClick={() => void handleSaveProject()}
+              disabled={saving}
+              title={savedAt ? `Salvo às ${new Date(savedAt).toLocaleTimeString('pt-BR')}` : undefined}
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {saving ? 'Salvando…' : savedAt ? 'Salvo ✓' : 'Salvar'}
+            </button>
+          ) : null}
+          <HelpButton topic={step} />
+          <button
+            type="button"
+            onClick={() => setShowPlans(true)}
+            title="Ver e assinar planos"
+            className="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+          >
+            {subscription.plan === 'gratis' ? 'Planos' : PLAN_DEFS[subscription.plan].name}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSettingsTab('materiais')}
+            title="Materiais, ferragens e seus dados"
+            className="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+          >
+            ⚙ Configurações
+          </button>
+        </div>
+      </header>
+
+      {saveError ? (
+        <p className="border-b border-red-200 bg-red-50 px-5 py-1.5 text-xs text-red-700">{saveError}</p>
+      ) : null}
+
+      {step === 'montar' ? (
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <PiecesPanel
+            pieces={pieces}
+            materials={materials}
+            module={module}
+            frontSpec={frontSpec}
+            style={style}
+            hasFronts={typeDefinition.doors > 0 || typeDefinition.drawers > 0 || furnitureType === 'personalizado'}
+            onChangeStyle={handleChangeStyle}
+            structuralThickness={structuralThickness}
+            defaultMaterialId={structuralMaterialId || materials[0]?.id || ''}
+            selectedPieceId={selectedPieceId}
+            warnings={assembly.warnings}
+            movedPieceIds={movedPieceIds}
+            unitPriceByPieceId={unitPriceByPieceId}
+            onSelect={setSelectedPieceId}
+            onAdd={handleAddPiece}
+            onImportPieces={handleImportPieces}
+            onRemove={handleRemovePiece}
+            onDuplicate={handleDuplicatePiece}
+            onRotate={handleRotatePiece}
+            onChangeRole={handleChangePieceRole}
+            onResetPiecePlacements={handleResetPiecePlacements}
+            onResetAllPlacements={handleResetAllPlacements}
+          />
+
+          <main className="flex min-w-0 flex-1 flex-col gap-3 p-4">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {allModules.map((entry, index) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  onClick={() => (index === activeSlot ? undefined : switchToSlot(index, `abrir módulo ${entry.name}`))}
+                  aria-pressed={index === activeSlot}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                    index === activeSlot
+                      ? 'border-slate-900 bg-slate-900 text-white'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'
+                  }`}
+                >
+                  {entry.name}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setAddingModule(true);
+                  setOpenedFromEditor(true);
+                  setScreen('abertura');
+                }}
+                title="Adicionar outro móvel a este projeto (ex.: mais um balcão da cozinha)"
+                className="rounded-full border border-dashed border-slate-300 px-3 py-1 text-xs font-medium text-slate-600 hover:border-slate-500"
+              >
+                + Módulo
+              </button>
+              <button
+                type="button"
+                onClick={() => setGridEditor('add')}
+                title="Closet, estante ou guarda-roupa de parede a parede, montado por colunas"
+                className="rounded-full border border-dashed border-slate-300 px-3 py-1 text-xs font-medium text-slate-600 hover:border-slate-500"
+              >
+                + Por grade
+              </button>
+              {grid ? (
+                <button
+                  type="button"
+                  onClick={() => setGridEditor('replace')}
+                  className="rounded-full bg-sky-600 px-3 py-1 text-xs font-semibold text-white hover:bg-sky-700"
+                >
+                  Editar grade
+                </button>
+              ) : null}
+              {allModules.length > 1 ? (
+                <>
+                  <input
+                    value={moduleName}
+                    onChange={(event) => handleRenameModule(event.target.value)}
+                    aria-label="Nome do módulo"
+                    className="ml-2 w-40 rounded-md border border-slate-200 px-2 py-1 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleRemoveModule}
+                    className="text-xs font-medium text-red-500 hover:text-red-700"
+                  >
+                    Remover módulo
+                  </button>
+                </>
+              ) : null}
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1">
+                {CANVAS_TABS.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setCanvasTab(tab.id)}
+                    className={`rounded-md px-3 py-1 text-xs font-medium transition ${
+                      canvasTab === tab.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenedFromEditor(true);
+                    setScreen('abertura');
+                  }}
+                  className="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                >
+                  Trocar móvel ou medidas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStep('precos')}
+                  className="rounded-md bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
+                  title="Definir os valores"
+                >
+                  {formatCurrency(quote.total)} · Definir preços →
+                </button>
+              </div>
+            </div>
+
+            <div className="relative min-h-0 flex-1">
+              <div className="absolute inset-0">
+                {canvasTab === 'montado' ? (
+                  <AssemblyView
+                    assembly={assembly}
+                    pieces={pieces}
+                    materials={materials}
+                    selectedPieceId={selectedPieceId}
+                    onSelectPiece={setSelectedPieceId}
+                    onMovePlacement={handleMovePlacement}
+                    onResetPlacement={handleResetPlacement}
+                    onResetAllPlacements={handleResetAllPlacements}
+                  />
+                ) : null}
+
+                {canvasTab === '3d' ? (
+                  <Suspense fallback={<CanvasLoading label="Carregando visualização 3D…" />}>
+                    <Furniture3D
+                      assembly={assembly}
+                      pieces={pieces}
+                      style={style}
+                      furnitureType={furnitureType}
+                      selectedPieceId={selectedPieceId}
+                      onSelectPiece={setSelectedPieceId}
+                      rods={gridRods}
+                    />
+                  </Suspense>
+                ) : null}
+
+                {canvasTab === 'corte' ? (
+                  <CutPlanView
+                    pieces={allPieces}
+                    materials={materials}
+                    projectName={projectName}
+                    onAddExtra={handleAddExtra}
+                  />
+                ) : null}
+
+                {canvasTab === 'pecas' ? (
+                  <PieceCanvas
+                    pieces={pieces}
+                    materials={materials}
+                    selectedPieceId={selectedPieceId}
+                    onSelectPiece={setSelectedPieceId}
+                  />
+                ) : null}
+              </div>
+            </div>
+          </main>
+        </div>
+      ) : null}
+
+      {step === 'precos' ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <PricingStep
+            pieces={allPieces}
+            materials={materials}
+            hardwareSelections={hardwareSelections}
+            hardwareCatalog={hardwareCatalog}
+            profitMarginPercent={profitMarginPercent}
+            extras={quoteExtras}
+            showItemPrices={showItemPrices}
+            onChangePieceUnitPrice={handleChangePieceUnitPrice}
+            onChangeMargin={handleMarginChange}
+            onAddHardware={handleAddHardware}
+            hardwareSuggestions={hardwareSuggestions}
+            onApplyHardware={handleApplyHardware}
+            onRemoveHardware={handleRemoveHardware}
+            onAddExtra={handleAddExtra}
+            onUpdateExtra={handleUpdateExtra}
+            onRemoveExtra={handleRemoveExtra}
+            onToggleShowItemPrices={setShowItemPrices}
+            onOpenCatalog={() => setSettingsTab('materiais')}
+          />
+        </div>
+      ) : null}
+
+      {step === 'ambiente' || step === 'proposta' ? (
+        <div className="min-h-0 flex-1 overflow-hidden p-5">
+          <Suspense fallback={<CanvasLoading label="Carregando…" />}>
+            <ApresentacaoWorkspace
+              view={step}
+              assembly={assembly}
+              moduleSummary={moduleSummary}
+              projectId={projectId}
+              clients={clients}
+              onPickClient={setClientId}
+              pieces={allPieces}
+              materials={materials}
+              hardwareSelections={hardwareSelections}
+              hardwareCatalog={hardwareCatalog}
+              furnitureType={furnitureType}
+              style={style}
+              module={module}
+              projectName={projectName}
+              profitMarginPercent={profitMarginPercent}
+              extras={quoteExtras}
+              showItemPrices={showItemPrices}
+              business={businessInfo}
+              intro={proposalIntro}
+              onChangeIntro={setProposalIntro}
+              terms={terms}
+              onChangeTerms={setTerms}
+              scenes={scenes}
+              clientName={clientName}
+              onChangeClientName={setClientName}
+              onPersistProject={isSupabaseConfigured ? persistProject : null}
+              onOpenBusinessSettings={() => setSettingsTab('marcenaria')}
+              watermark={subscription.limits.watermark}
+              onAddScene={handleAddScene}
+              onAddRoomScene={handleAddRoomScene}
+              onUpdateScene={handleUpdateScene}
+              onRemoveScene={handleRemoveScene}
+              onReorderScene={handleReorderScene}
+            />
+          </Suspense>
+        </div>
+      ) : null}
+
+      {gridEditor ? (
+        <GridEditor
+          key={gridEditor}
+          mode={gridEditor}
+          materials={materials}
+          defaultMaterialId={structuralMaterialId || materials[0]?.id || ''}
+          initial={
+            gridEditor === 'replace' && grid
+              ? { name: moduleName, module, materialId: structuralMaterialId, spec: grid }
+              : null
+          }
+          onApply={handleApplyGrid}
+          onCancel={() => setGridEditor(null)}
+        />
+      ) : null}
+      {settingsDialog}
+      {plansDialog}
+    </div>
+  );
+}
