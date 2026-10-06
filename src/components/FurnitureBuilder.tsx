@@ -251,6 +251,8 @@ export function FurnitureBuilder() {
   const [addingModule, setAddingModule] = useState(false);
   // Editor de grade aberto: criando um módulo novo ou refazendo o ativo.
   const [gridEditor, setGridEditor] = useState<'add' | 'replace' | null>(null);
+  // Desenho enviado na tela de novo projeto, para o editor de grade ler ao abrir.
+  const [gridDrawing, setGridDrawing] = useState<string | undefined>(undefined);
   const [gridInDb, setGridInDb] = useState(false);
 
   const [selectedPieceId, setSelectedPieceId] = useState<string | null>(null);
@@ -501,7 +503,10 @@ export function FurnitureBuilder() {
    * módulo novo; `replace` refaz o módulo ativo, mantendo o preço e o material
    * das peças que continuam existindo.
    */
-  function handleApplyGrid(result: GridApply) {
+  function handleApplyGrid(input: GridApply) {
+    // Projeto ainda vazio: a grade vira o móvel do projeto, sem deixar um módulo vazio para trás.
+    const result: GridApply =
+      input.mode === 'add' && pieces.length === 0 && otherModules.length === 0 && !grid ? { ...input, mode: 'replace' } : input;
     const spec: GridSpec = { ...result.spec, seed: result.spec.seed || generateId() };
     const build = buildGrid({
       spec,
@@ -551,6 +556,7 @@ export function FurnitureBuilder() {
     }, result.mode === 'replace' ? 'editar grade' : 'adicionar closet em grade');
 
     setGridEditor(null);
+    setGridDrawing(undefined);
     setSelectedPieceId(null);
     setStep('montar');
     setCanvasTab('3d');
@@ -1090,6 +1096,13 @@ export function FurnitureBuilder() {
     return (
       <FurnitureTypePicker
         addingModule={addingModule}
+        onBuildFromDrawing={(imageUrl) => {
+          setGridDrawing(imageUrl);
+          setAddingModule(false);
+          setGridEditor('add');
+          setStep('montar');
+          setScreen('editor');
+        }}
         materials={materials}
         initialProjectName={projectName}
         initialFurnitureType={furnitureType}
@@ -1464,8 +1477,9 @@ export function FurnitureBuilder() {
 
       {gridEditor ? (
         <GridEditor
-          key={gridEditor}
+          key={`${gridEditor}-${gridDrawing ? 'desenho' : 'livre'}`}
           mode={gridEditor}
+          initialDrawing={gridDrawing}
           materials={materials}
           defaultMaterialId={structuralMaterialId || materials[0]?.id || ''}
           initial={
@@ -1474,7 +1488,10 @@ export function FurnitureBuilder() {
               : null
           }
           onApply={handleApplyGrid}
-          onCancel={() => setGridEditor(null)}
+          onCancel={() => {
+            setGridEditor(null);
+            setGridDrawing(undefined);
+          }}
         />
       ) : null}
       {settingsDialog}

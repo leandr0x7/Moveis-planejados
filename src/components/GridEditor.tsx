@@ -4,7 +4,7 @@
  * quanto material vai gastar. É também a tela de CONFERÊNCIA do que a IA ler
  * de um desenho: o que ela errar, o usuário corrige aqui.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { readDrawing } from '../lib/aiLayout';
 import type { DrawingReading } from '../lib/aiLayout';
 import { computeCutPlan } from '../lib/cutPlan';
@@ -29,6 +29,8 @@ interface GridEditorProps {
   materials: Material[];
   initial?: { name: string; module: ModuleDimensions; materialId: string; spec: GridSpec } | null;
   defaultMaterialId: string;
+  /** Desenho já enviado (na tela de novo projeto): a IA lê assim que o editor abre. */
+  initialDrawing?: string;
   onApply: (result: GridApply) => void;
   onCancel: () => void;
 }
@@ -90,7 +92,7 @@ function toSpec(columns: DraftColumn[], back: boolean, seed?: string): GridSpec 
 
 const input = 'w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm';
 
-export function GridEditor({ mode, materials, initial, defaultMaterialId, onApply, onCancel }: GridEditorProps) {
+export function GridEditor({ mode, materials, initial, defaultMaterialId, initialDrawing, onApply, onCancel }: GridEditorProps) {
   const [name, setName] = useState(initial?.name ?? 'Closet');
   const [width, setWidth] = useState(String(initial?.module.width_mm ?? 3000));
   const [height, setHeight] = useState(String(initial?.module.height_mm ?? 2400));
@@ -163,14 +165,12 @@ export function GridEditor({ mode, materials, initial, defaultMaterialId, onAppl
     });
   }
 
-  async function handleDrawingFile(file: File | undefined) {
-    if (!file) return;
+  async function analyzeDrawing(imageUrl: string) {
     setDrawingBusy(true);
     setDrawingError(null);
     try {
-      const photo = await readPhotoFile(file);
-      const reading = await readDrawing(photo.url);
-      setDrawing({ image: photo.url, reading, wall: 0 });
+      const reading = await readDrawing(imageUrl);
+      setDrawing({ image: imageUrl, reading, wall: 0 });
       setColumns(toDraft(wallToSpec(reading.walls[0], moduleDims, thickness)));
     } catch (cause) {
       setDrawingError(cause instanceof Error ? cause.message : 'Não foi possível ler o desenho.');
@@ -178,6 +178,21 @@ export function GridEditor({ mode, materials, initial, defaultMaterialId, onAppl
       setDrawingBusy(false);
     }
   }
+
+  async function handleDrawingFile(file: File | undefined) {
+    if (!file) return;
+    try {
+      await analyzeDrawing((await readPhotoFile(file)).url);
+    } catch (cause) {
+      setDrawingError(cause instanceof Error ? cause.message : 'Não foi possível ler o desenho.');
+    }
+  }
+
+  // Veio da tela de novo projeto com o desenho já escolhido: lê uma vez ao abrir.
+  useEffect(() => {
+    if (initialDrawing) void analyzeDrawing(initialDrawing);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function chooseWall(index: number) {
     if (!drawing) return;
@@ -276,6 +291,13 @@ export function GridEditor({ mode, materials, initial, defaultMaterialId, onAppl
                     Leitura pronta (confiança da IA: {Math.round(drawing.reading.confidence * 100)}%). Compare o desenho acima com a prévia ao lado e corrija o que estiver diferente.
                   </p>
                   {drawing.reading.unclear ? <p className="text-xs text-amber-700">A IA ficou em dúvida: {drawing.reading.unclear}</p> : null}
+                  <button
+                    type="button"
+                    onClick={() => chooseWall(drawing.wall)}
+                    className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Refazer com as medidas digitadas acima
+                  </button>
                   {drawing.reading.walls.length > 1 ? (
                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
                       <span className="text-slate-600">O desenho tem {drawing.reading.walls.length} paredes. Carregar:</span>

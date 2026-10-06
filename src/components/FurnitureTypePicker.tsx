@@ -47,6 +47,8 @@ export interface ProjectSetup {
 interface FurnitureTypePickerProps {
   /** A tela está adicionando um módulo a um projeto que já existe. */
   addingModule?: boolean;
+  /** Monta a estrutura exata do desenho enviado (por grade), em vez de escolher um modelo pronto. */
+  onBuildFromDrawing?: (imageDataUrl: string) => void;
   materials: Material[];
   initialProjectName: string;
   initialFurnitureType: FurnitureTypeId;
@@ -68,6 +70,7 @@ type PreviewTab = 'referencia' | '3d' | 'imagem';
 
 export function FurnitureTypePicker({
   addingModule = false,
+  onBuildFromDrawing,
   materials,
   initialProjectName,
   initialFurnitureType,
@@ -294,6 +297,20 @@ export function FurnitureTypePicker({
             </div>
             {refMessage ? (
               <p className={`mt-2 text-xs ${refMessage.ok ? 'text-emerald-700' : 'text-red-600'}`}>{refMessage.text}</p>
+            ) : null}
+            {refImage && onBuildFromDrawing ? (
+              <div className="mt-3 rounded-lg bg-slate-50 p-3">
+                <p className="text-xs text-slate-600">
+                  O modelo acima é só o mais parecido. Se o seu móvel é um closet, guarda-roupa ou estante de parede a parede, a IA pode montar a estrutura exata do desenho: colunas, nichos, cabides, gavetas e portas.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onBuildFromDrawing(refImage)}
+                  className="mt-2 rounded-md bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-700"
+                >
+                  Montar a estrutura do desenho (por grade)
+                </button>
+              </div>
             ) : null}
           </section>
 
