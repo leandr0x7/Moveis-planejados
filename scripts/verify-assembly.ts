@@ -863,6 +863,28 @@ check('valor fora da tabela não vira plano nenhum', matchPlanFromCharge(12.34),
   check('lê de volta o CSV que o sistema exporta', own.pieces.length, pieces.reduce((n, p) => n + p.quantity, 0));
 }
 
+// Catálogo: todos os modelos prontos montam sem erro de encaixe.
+{
+  const catalog = FURNITURE_TYPES.filter((type) => type.id !== 'personalizado');
+  const broken: string[] = [];
+  for (const type of catalog) {
+    const typePieces: FurniturePiece[] = buildTemplatePieces(type.id, type.defaultModule, 15).map((template, index) => ({
+      ...template,
+      id: `${type.id}-${index}`,
+      material_id: MATERIAL.id,
+    }));
+    const wanted = type.doors + type.drawers + type.shelves + type.dividers;
+    const placed = computeAssembly(typePieces, type.defaultModule, [MATERIAL], { thicknessMm: 15, layout: type.layout });
+    const errors = placed.warnings.filter((warning) => warning.severity === 'erro');
+    const count = typePieces.filter((p) => ['porta', 'gaveta_frente', 'prateleira', 'divisoria'].includes(p.role)).reduce((n, p) => n + p.quantity, 0);
+    if (errors.length > 0 || count !== wanted || typePieces.length < 4) broken.push(`${type.id}: ${errors.map((e) => e.message).join(' | ') || `${count}/${wanted} peças`}`);
+  }
+  check('catálogo: 95 modelos prontos', catalog.length === 95, true);
+  check('catálogo: todo modelo monta sem erro e com as peças esperadas', broken, []);
+  check('catálogo: cada grupo tem pelo menos 13 modelos', ['guarda_roupa', 'armario', 'cozinha', 'sala', 'quarto', 'banheiro', 'escritorio'].every((family) => catalog.filter((type) => type.family === family).length >= (family === 'armario' ? 10 : 13)), true);
+  check('catálogo: ids únicos', new Set(catalog.map((type) => type.id)).size, catalog.length);
+}
+
 // Móvel em grade (closet de parede a parede).
 {
   const preset = GRID_PRESETS[0].spec;

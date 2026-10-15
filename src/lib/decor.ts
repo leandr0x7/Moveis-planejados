@@ -18,9 +18,28 @@ export function decorKindFor(type: FurnitureTypeId): DecorKind {
     case 'guarda_roupa_correr':
     case 'guarda_roupa_gavetas':
     case 'guarda_roupa_3_portas':
+    case 'guarda_roupa_4_portas':
+    case 'guarda_roupa_6_portas':
+    case 'guarda_roupa_correr_3':
+    case 'guarda_roupa_infantil':
+    case 'guarda_roupa_gavetao':
+    case 'closet_aberto':
+    case 'guarda_roupa_espelhado':
+    case 'guarda_roupa_madeirado':
+    case 'guarda_roupa_provencal':
+    case 'guarda_roupa_solteiro':
+    case 'armario_roupeiro_gavetas':
       return 'roupas';
     case 'estante_aberta':
     case 'estante_portas':
+    case 'estante_vazada':
+    case 'estante_home':
+    case 'estante_nichos_escritorio':
+    case 'estante_baixa_escritorio':
+    case 'armario_nichos':
+    case 'painel_nichos_tv':
+    case 'painel_nichos_escritorio':
+    case 'cabeceira_nichos':
     case 'estante_escritorio':
     case 'armario_escritorio':
     case 'personalizado':
@@ -31,6 +50,15 @@ export function decorKindFor(type: FurnitureTypeId): DecorKind {
     case 'buffet_gavetas':
     case 'armario_despensa':
     case 'aparador_sala':
+    case 'balcao_pia':
+    case 'balcao_gaveteiro':
+    case 'balcao_forno':
+    case 'aereo_basculante_cozinha':
+    case 'aereo_3_portas':
+    case 'nicho_aereo_aberto':
+    case 'buffet_3_portas':
+    case 'cristaleira_sala':
+    case 'adega_bar':
       return 'louca';
     default:
       return 'nenhum';

@@ -22,6 +22,7 @@ import type { Assembly3DResult, Placement3D } from '../../lib/assembly3d';
 import { explodedCenter, toScenePoint, toSceneSize, MM_TO_M } from '../../lib/assembly3d';
 import { decorKindFor } from '../../lib/decor';
 import { PLINTH_HEIGHT_MM, furnitureLiftM, getFinish, isWallMounted } from '../../lib/finishes';
+import { getFurnitureType } from '../../lib/furnitureTypes';
 import { tileSizeM } from '../../lib/proceduralTextures';
 import type { FurnitureStyle, FurnitureTypeId, PieceRole } from '../../types';
 import { makeBoardGeometry, grainOffsetFor } from './boardGeometry';
@@ -405,6 +406,12 @@ function Plinth({
 // O móvel
 // ---------------------------------------------------------------------------
 
+/** Móvel sem portas nem gavetas: o interior já fica à vista, então a decoração aparece sempre. */
+function isOpenFront(type: FurnitureTypeId): boolean {
+  const definition = getFurnitureType(type);
+  return definition.doors === 0 && definition.drawers === 0;
+}
+
 export function FurnitureModel({
   assembly3d,
   style,
@@ -491,7 +498,7 @@ export function FurnitureModel({
     style.decor &&
     decorKind !== 'nenhum' &&
     explodeAmountMm === 0 &&
-    (open > 0 || (hiddenRoles?.includes('porta') ?? false) || furnitureType === 'estante_aberta' || furnitureType === 'estante_portas' || furnitureType === 'personalizado');
+    (open > 0 || (hiddenRoles?.includes('porta') ?? false) || furnitureType === 'estante_portas' || furnitureType === 'personalizado' || isOpenFront(furnitureType));
 
   return (
     <group ref={groupRef} position={[0, liftM, 0]}>

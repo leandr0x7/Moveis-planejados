@@ -137,6 +137,22 @@ const WALL_MOUNT_M: Partial<Record<FurnitureTypeId, number>> = {
   modulo_aereo: WALL_MOUNT_HEIGHT_M,
   espelheira_banheiro: 1.25,
   painel_suspenso: 0.35,
+  armario_aereo_lavanderia: 1.4,
+  armario_aereo_basculante: 1.5,
+  aereo_basculante_cozinha: 1.4,
+  aereo_3_portas: 1.4,
+  armario_geladeira: 1.8,
+  nicho_aereo_aberto: 1.3,
+  painel_nichos_tv: 0.5,
+  nichos_parede: 1.5,
+  criado_suspenso: 0.5,
+  cabeceira_nichos: 0.7,
+  gabinete_suspenso: 0.5,
+  nicho_banheiro: 1,
+  aereo_banheiro: 1.4,
+  espelheira_led: 1.2,
+  armario_suspenso_escritorio: 1.3,
+  painel_nichos_escritorio: 1,
 };
 
 export function isWallMounted(furnitureType: FurnitureTypeId): boolean {
