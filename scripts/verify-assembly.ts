@@ -760,7 +760,7 @@ check('plano de 1 mês não tem desconto', priceForPeriod('pro', 1).totalPriceBR
 check('12 meses do Pro fecha em 419,16 (30% off)', priceForPeriod('pro', 12).totalPriceBRL, 419.16);
 check('24 meses do Empresarial fecha em 1438,56 (40% off)', priceForPeriod('empresarial', 24).totalPriceBRL, 1438.56);
 check('Empresarial não tem limite de projetos', PLAN_LIMITS.empresarial.maxProjects, null);
-check('grátis não passa 2 projetos', PLAN_LIMITS.gratis.maxProjects, 2);
+check('teste grátis dá 3 projetos', PLAN_LIMITS.gratis.maxProjects, 3);
 check('tabela de preço do webhook bate com a do cliente', serverTotalPriceBRL('pro', 6), priceForPeriod('pro', 6).totalPriceBRL);
 check(
   'webhook reconhece o plano pelo valor cobrado',

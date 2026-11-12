@@ -12,6 +12,7 @@ import {
   PAID_PLAN_ORDER,
   PERIOD_LABEL,
   PLAN_DEFS,
+  TRIAL_PROJECTS,
   formatBRL,
   priceForPeriod,
 } from '../lib/plans';
@@ -23,6 +24,69 @@ interface PlansDialogProps {
   subscription: SubscriptionState;
   onClose: () => void;
   onChanged: () => void;
+}
+
+const STATUS_LABEL: Record<NonNullable<SubscriptionState['status']>, string> = {
+  active: 'Ativa',
+  pending: 'Pagamento em análise',
+  paused: 'Pausada',
+  canceled: 'Cancelada',
+};
+
+/** Resumo da conta: quem está logado, plano atual e quanto do teste grátis já foi usado. */
+function AccountCard({ subscription }: { subscription: SubscriptionState }) {
+  const isTrial = subscription.plan === 'gratis';
+  const used = Math.min(subscription.trialUsed, TRIAL_PROJECTS);
+  const { limits } = subscription;
+  return (
+    <div className="mb-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-xs text-slate-500">{subscription.email ?? 'Conta'}</p>
+          <p className="text-base font-semibold text-slate-900">
+            {PLAN_DEFS[subscription.plan].name}
+            {subscription.isTeamMember ? ' (convidado da equipe)' : ''}
+          </p>
+        </div>
+        {subscription.status ? (
+          <span className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-slate-600 ring-1 ring-slate-200">
+            {STATUS_LABEL[subscription.status]}
+            {subscription.currentPeriodEnd && subscription.status === 'active'
+              ? ` · renova em ${new Date(subscription.currentPeriodEnd).toLocaleDateString('pt-BR')}`
+              : ''}
+          </span>
+        ) : null}
+      </div>
+
+      {isTrial ? (
+        <div className="mt-3">
+          <div className="flex justify-between text-xs text-slate-600">
+            <span>Projetos de teste usados</span>
+            <span className="font-semibold">
+              {used} de {TRIAL_PROJECTS}
+            </span>
+          </div>
+          <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200">
+            <div
+              className={`h-full ${used >= TRIAL_PROJECTS ? 'bg-red-500' : 'bg-emerald-500'}`}
+              style={{ width: `${(used / TRIAL_PROJECTS) * 100}%` }}
+            />
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            {used >= TRIAL_PROJECTS
+              ? 'Seu teste grátis acabou. Assine um plano abaixo para continuar criando projetos — os que você já fez continuam salvos.'
+              : 'No teste você usa todas as funcionalidades. Ao assinar, os privilégios do plano entram na sua conta assim que o Mercado Pago confirmar o pagamento.'}
+          </p>
+        </div>
+      ) : (
+        <p className="mt-2 text-xs text-slate-500">
+          {limits.maxProjects === null ? 'Projetos ilimitados' : `Até ${limits.maxProjects} projetos salvos`} ·{' '}
+          {limits.aiRenderDaily} imagens e {limits.aiTextDaily} textos de IA por dia
+          {limits.seats > 1 ? ` · até ${limits.seats} usuários` : ''}
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function PlansDialog({ subscription, onClose, onChanged }: PlansDialogProps) {
@@ -67,19 +131,15 @@ export function PlansDialog({ subscription, onClose, onChanged }: PlansDialogPro
         className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">Planos</h2>
-            <p className="text-xs text-slate-500">
-              Hoje você está no plano <strong>{PLAN_DEFS[subscription.plan].name}</strong>
-              {subscription.isTeamMember ? ' (convidado)' : ''}.
-            </p>
-          </div>
+          <h2 className="text-base font-semibold text-slate-900">Minha conta e plano</h2>
           <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-sm text-slate-500 hover:bg-slate-100" aria-label="Fechar">
             ✕
           </button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
+          <AccountCard subscription={subscription} />
+
           <div className="mb-5 flex flex-wrap justify-center gap-1.5">
             {BILLING_PERIODS_MONTHS.map((months) => {
               const { discountPercent } = priceForPeriod('pro', months);

@@ -19,6 +19,8 @@ import { isSupabaseConfigured } from '../lib/supabaseClient';
 import { useSession } from '../hooks/useSession';
 import { HelpButton } from './HelpDialog';
 import type { SettingsTab } from './SettingsDialog';
+import { PLAN_DEFS, TRIAL_PROJECTS } from '../lib/plans';
+import type { SubscriptionState } from '../lib/subscription';
 
 interface HomeScreenProps {
   /** Há um projeto em andamento na memória (não salvo ou já aberto). */
@@ -28,6 +30,7 @@ interface HomeScreenProps {
   onOpen: (projectId: string) => void;
   onOpenSettings: (tab: SettingsTab) => void;
   onOpenPlans: () => void;
+  subscription: SubscriptionState;
 }
 
 export function HomeScreen({
@@ -37,7 +40,9 @@ export function HomeScreen({
   onOpen,
   onOpenSettings,
   onOpenPlans,
+  subscription,
 }: HomeScreenProps) {
+  const trialLeft = Math.max(TRIAL_PROJECTS - subscription.trialUsed, 0);
   const { session } = useSession();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(isSupabaseConfigured);
@@ -91,7 +96,7 @@ export function HomeScreen({
               onClick={onOpenPlans}
               className="rounded-md px-3 py-1.5 font-medium text-slate-600 hover:bg-slate-100"
             >
-              Planos
+              Minha conta · {PLAN_DEFS[subscription.plan].name}
             </button>
             <button
               type="button"
@@ -148,6 +153,25 @@ export function HomeScreen({
             + Novo projeto
           </button>
         </div>
+
+        {isSupabaseConfigured && session && subscription.plan === 'gratis' ? (
+          <button
+            type="button"
+            onClick={onOpenPlans}
+            className={`mt-6 flex w-full items-center justify-between rounded-xl border px-5 py-3 text-left text-sm transition ${
+              trialLeft > 0
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                : 'border-red-200 bg-red-50 text-red-900 hover:bg-red-100'
+            }`}
+          >
+            <span>
+              {trialLeft > 0
+                ? `Teste grátis: você ainda pode criar ${trialLeft} de ${TRIAL_PROJECTS} projetos com todas as funcionalidades.`
+                : 'Seu teste grátis acabou. Assine um plano para criar novos projetos.'}
+            </span>
+            <span className="font-semibold">Ver planos →</span>
+          </button>
+        ) : null}
 
         {draftName ? (
           <button

@@ -8,7 +8,8 @@
  * e as funções SQL de `fase6.sql`): o cliente nunca decide sozinho se pode
  * criar mais um projeto ou gerar mais uma imagem, só mostra o aviso.
  *
- * Sem plano ativo, o usuário fica no plano "gratis" (os limites mais baixos).
+ * Sem plano ativo, o usuário fica no "Teste grátis": TRIAL_PROJECTS projetos
+ * com tudo liberado; depois disso precisa assinar.
  */
 export type PlanId = 'gratis' | 'pro' | 'empresarial';
 
@@ -21,13 +22,20 @@ export interface PlanDef {
   features: string[];
 }
 
+/** Projetos que o teste grátis deixa criar (apagar não devolve). Igual a `plan_trial_projects()` em fase8.sql. */
+export const TRIAL_PROJECTS = 3;
+
 export const PLAN_DEFS: Record<PlanId, PlanDef> = {
   gratis: {
     id: 'gratis',
-    name: 'Grátis',
+    name: 'Teste grátis',
     tagline: 'Para conhecer o sistema',
     monthlyPriceBRL: 0,
-    features: ['Até 2 projetos salvos', '2 imagens de IA por dia', '5 textos de IA por dia'],
+    features: [
+      `${TRIAL_PROJECTS} projetos de teste com todas as funcionalidades`,
+      '8 imagens de IA por dia',
+      '20 textos de IA por dia',
+    ],
   },
   pro: {
     id: 'pro',
@@ -114,7 +122,7 @@ export interface PlanLimits {
 }
 
 export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
-  gratis: { maxProjects: 2, aiRenderDaily: 2, aiTextDaily: 5, watermark: true, seats: 1 },
+  gratis: { maxProjects: TRIAL_PROJECTS, aiRenderDaily: 8, aiTextDaily: 20, watermark: true, seats: 1 },
   pro: { maxProjects: 10, aiRenderDaily: 8, aiTextDaily: 20, watermark: true, seats: 1 },
   empresarial: { maxProjects: null, aiRenderDaily: 30, aiTextDaily: 80, watermark: false, seats: 5 },
 };

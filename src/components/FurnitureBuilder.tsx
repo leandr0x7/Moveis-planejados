@@ -39,7 +39,7 @@ import {
 } from '../lib/perspective';
 import { EMPTY_BUSINESS, asBusinessInfo, loadBusinessProfile, saveBusinessProfile } from '../lib/profileStore';
 import { GRATIS_SUBSCRIPTION, isProjectLimitError, loadSubscription } from '../lib/subscription';
-import { PLAN_DEFS } from '../lib/plans';
+import { PLAN_DEFS, TRIAL_PROJECTS } from '../lib/plans';
 import { listClients } from '../lib/clientStore';
 import type { ImportedPiece } from '../lib/importPieces';
 import { suggestHardware } from '../lib/hardwareSuggest';
@@ -297,6 +297,9 @@ export function FurnitureBuilder() {
       .catch(() => undefined);
     reloadSubscription();
     void listClients().then(setClients);
+    // Voltando do checkout (outra aba/janela), o plano novo aparece sem recarregar.
+    window.addEventListener('focus', reloadSubscription);
+    return () => window.removeEventListener('focus', reloadSubscription);
   }, [reloadCatalog, reloadSubscription]);
 
   // Ctrl+Z desfaz e Ctrl+Shift+Z (ou Ctrl+Y) refaz. Dentro de campos de texto
@@ -1028,10 +1031,15 @@ export function FurnitureBuilder() {
     setSaveError(null);
     try {
       await persistProject();
+      reloadSubscription();
     } catch (cause) {
+      const limit = cause instanceof Error && isProjectLimitError(cause);
+      if (limit) setShowPlans(true);
       setSaveError(
-        cause instanceof Error && isProjectLimitError(cause)
-          ? `Seu plano ${subscription.plan} chegou no limite de projetos salvos. Apague um projeto ou assine um plano com mais espaço.`
+        limit
+          ? subscription.plan === 'gratis'
+            ? 'Seu teste grátis acabou (3 projetos). Assine um plano para salvar novos projetos.'
+            : `Seu plano ${PLAN_DEFS[subscription.plan].name} chegou no limite de projetos salvos. Apague um projeto ou assine um plano com mais espaço.`
           : cause instanceof Error
             ? cause.message
             : 'Falha ao salvar.',
@@ -1085,6 +1093,7 @@ export function FurnitureBuilder() {
           onOpen={(id) => void handleOpenProject(id)}
           onOpenSettings={setSettingsTab}
           onOpenPlans={() => setShowPlans(true)}
+          subscription={subscription}
         />
         {settingsDialog}
         {plansDialog}
@@ -1211,7 +1220,9 @@ export function FurnitureBuilder() {
             title="Ver e assinar planos"
             className="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
           >
-            {subscription.plan === 'gratis' ? 'Planos' : PLAN_DEFS[subscription.plan].name}
+            {subscription.plan === 'gratis'
+              ? `Teste ${Math.min(subscription.trialUsed, TRIAL_PROJECTS)}/${TRIAL_PROJECTS}`
+              : PLAN_DEFS[subscription.plan].name}
           </button>
           <button
             type="button"
