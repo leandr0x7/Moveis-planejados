@@ -25,3 +25,6 @@ dist-ssr
 
 .vercel
 .env*
+
+# Prints e vozes gerados pelos tutoriais (refazíveis com os scripts)
+tutoriais/public

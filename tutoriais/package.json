@@ -1,0 +1,18 @@
+{
+  "name": "tutoriais",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "capturar": "node scripts/capturar.mjs",
+    "voz": "node scripts/voz.mjs",
+    "studio": "remotion studio",
+    "render": "remotion render Tutorial"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.544",
+    "puppeteer-core": "^24.43.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.544"
+  }
+}

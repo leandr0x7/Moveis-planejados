@@ -14,6 +14,8 @@ interface HelpTopic {
   intro: string;
   steps: string[];
   tips?: string[];
+  /** Vídeo curto da área, gerado em `tutoriais/` (Remotion). */
+  video?: string;
 }
 
 const TOPICS: HelpTopic[] = [
@@ -53,6 +55,7 @@ const TOPICS: HelpTopic[] = [
     id: 'montar',
     title: 'Montar as peças',
     intro: 'Aqui você vê e edita cada peça do móvel, em 3D, 2D montado ou lista de peças.',
+    video: '/tutoriais/montar.mp4',
     steps: [
       'À esquerda ficam as peças. Clique numa peça para selecioná-la: ela acende no desenho e o formulário de edição aparece.',
       'Mude nome, medidas, quantidade e material da peça selecionada. Para trocar por outra, edite a peça (ex.: mude a medida ou o tipo) ou remova-a com a lixeira e adicione outra.',
@@ -188,6 +191,15 @@ export function HelpDialog({ topic, onClose }: HelpDialogProps) {
           <div className="min-h-0 flex-1 overflow-y-auto p-5">
             <h3 className="text-lg font-bold text-slate-900">{active.title}</h3>
             <p className="mt-1 text-sm text-slate-600">{active.intro}</p>
+            {active.video ? (
+              <video
+                key={active.video}
+                src={active.video}
+                controls
+                preload="metadata"
+                className="mt-4 w-full rounded-lg bg-slate-900"
+              />
+            ) : null}
             <ol className="mt-4 space-y-2.5">
               {active.steps.map((step, index) => (
                 <li key={step} className="flex gap-3 text-sm text-slate-700">
