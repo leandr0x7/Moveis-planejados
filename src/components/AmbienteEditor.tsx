@@ -288,7 +288,7 @@ export function AmbienteEditor({
     : 0;
 
   return (
-    <div className="flex h-full w-full gap-4">
+    <div className="flex h-full w-full gap-4 max-md:h-auto max-md:flex-col">
       <input
         ref={fileInputRef}
         type="file"
@@ -298,7 +298,7 @@ export function AmbienteEditor({
       />
 
       {/* Lista de ambientes */}
-      <aside className="flex w-52 shrink-0 flex-col gap-2 overflow-y-auto">
+      <aside className="flex w-52 shrink-0 flex-col gap-2 overflow-y-auto max-md:w-full max-md:overflow-visible">
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
@@ -427,7 +427,7 @@ export function AmbienteEditor({
       {/* Foto com o móvel */}
       {/* `container-type: size`: a foto se encaixa no espaço (contain) sem JavaScript. */}
       <div
-        className="flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
+        className="flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-100 max-md:h-[60vh] max-md:flex-none"
         style={{ containerType: 'size' }}
       >
         {!scene || !scene.photo ? (
@@ -521,7 +521,7 @@ export function AmbienteEditor({
 
       {/* Controles */}
       {scene ? (
-        <aside className="flex w-72 shrink-0 flex-col gap-4 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4">
+        <aside className="flex w-72 shrink-0 flex-col gap-4 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 max-md:w-full max-md:overflow-visible">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">
               Nome do ambiente

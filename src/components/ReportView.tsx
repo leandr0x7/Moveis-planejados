@@ -21,7 +21,7 @@ const AUDIENCE_TABS: { id: ReportAudience; label: string; hint: string }[] = [
 
 export function ReportView({ report, audience, onChangeAudience }: ReportViewProps) {
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white">
+    <div className="flex h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white max-md:h-[75vh]">
       <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-3">
         <div className="flex gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
           {AUDIENCE_TABS.map((tab) => (

@@ -279,9 +279,9 @@ export function ApresentacaoWorkspace({
 
   if (view === 'ambiente') {
     return (
-      <div className="flex h-full min-h-0 flex-col gap-3">
+      <div className="flex h-full min-h-0 flex-col gap-3 max-md:h-auto">
         {exporterElement}
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-slate-500">
             Coloque o móvel na foto do cliente ou em um cenário 3D pronto (sala, cozinha…).
           </p>
@@ -294,7 +294,7 @@ export function ApresentacaoWorkspace({
             Apresentar em tela cheia
           </button>
         </div>
-        <div className="min-h-0 flex-1">
+        <div className="min-h-0 flex-1 max-md:flex-none">
           <Suspense
             fallback={
               <div className="flex h-full items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-sm text-slate-400">
@@ -339,7 +339,7 @@ export function ApresentacaoWorkspace({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
+    <div className="flex h-full min-h-0 flex-col gap-3 max-md:h-auto">
       {exporterElement}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -422,10 +422,10 @@ export function ApresentacaoWorkspace({
         </div>
       ) : null}
 
-      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_320px]">
+      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_320px] max-md:flex-none">
         <ReportView report={report} audience={audience} onChangeAudience={setAudience} />
 
-        <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+        <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto max-md:overflow-visible">
           <section className="rounded-xl border border-slate-200 bg-white p-4">
             <h3 className="text-sm font-semibold text-slate-900">Texto de abertura</h3>
             <p className="mt-0.5 text-xs text-slate-500">

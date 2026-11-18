@@ -274,6 +274,8 @@ export function Furniture3D({
   const [openDoors, setOpenDoors] = useState(false);
   const [showDecor, setShowDecor] = useState(true);
   const [showDimensions, setShowDimensions] = useState(false);
+  // No celular os controles ficam recolhidos para não cobrir o móvel.
+  const [showTools, setShowTools] = useState(false);
   const [quality, setQuality] = useState<RenderQuality>(readQuality);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand | null>(null);
   const modelRef = useRef<Group | null>(null);
@@ -351,7 +353,16 @@ export function Furniture3D({
 
   return (
     <div className="relative h-full min-h-[420px] w-full overflow-hidden rounded-xl border border-slate-200" style={{ background: BACKGROUND }}>
-      <div className="absolute left-3 top-3 z-10 flex flex-col gap-2">
+      <button
+        type="button"
+        onClick={() => setShowTools((open) => !open)}
+        aria-expanded={showTools}
+        className={`absolute bottom-3 left-3 z-20 px-3 py-1.5 text-xs font-semibold text-slate-700 md:hidden ${pill}`}
+      >
+        {showTools ? '✕ Fechar controles' : '⚙ Controles'}
+      </button>
+
+      <div className={`absolute left-3 top-3 z-10 flex flex-col gap-2 ${showTools ? '' : 'max-md:hidden'}`}>
         <div className={`flex gap-1 p-1 ${pill}`}>
           <button type="button" onClick={() => setShowFronts(true)} className={toggle(showFronts)}>
             Por fora
@@ -406,8 +417,8 @@ export function Furniture3D({
         </label>
       </div>
 
-      <div className="absolute right-3 top-3 z-10 flex flex-col items-end gap-2">
-        <div className={`pointer-events-none max-w-[14rem] px-3 py-2 text-xs text-slate-600 ${pill}`}>
+      <div className={`absolute right-3 top-3 z-10 flex flex-col items-end gap-2 ${showTools ? 'max-md:top-auto max-md:bottom-3' : 'max-md:hidden'}`}>
+        <div className={`pointer-events-none max-w-[14rem] max-md:hidden px-3 py-2 text-xs text-slate-600 ${pill}`}>
           Arraste para girar · botão direito move · scroll aproxima
         </div>
         <button

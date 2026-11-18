@@ -296,7 +296,7 @@ export function RoomEditor({
     <>
       <div
         ref={stageRef}
-        className="relative min-w-0 flex-1 overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
+        className="relative min-w-0 flex-1 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 max-md:h-[60vh] max-md:flex-none"
       >
         {stageAspect === null ? null : (
         <RoomCanvas
@@ -321,7 +321,7 @@ export function RoomEditor({
         </p>
       </div>
 
-      <aside className="flex w-72 shrink-0 flex-col gap-4 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4">
+      <aside className="flex w-72 shrink-0 flex-col gap-4 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 max-md:w-full max-md:overflow-visible">
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-600">Nome do ambiente</label>
           <input

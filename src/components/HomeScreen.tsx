@@ -49,6 +49,7 @@ export function HomeScreen({
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<'projetos' | 'clientes' | 'agenda' | 'financeiro'>('projetos');
   const [stageFilter, setStageFilter] = useState<ProjectStage | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   async function handleStage(id: string, stage: ProjectStage) {
     const previous = projects;
@@ -82,14 +83,27 @@ export function HomeScreen({
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-4">
+        <div className="relative mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-4 max-md:px-4 max-md:py-3">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-sm font-bold text-white">
               MP
             </div>
             <p className="text-base font-semibold text-slate-900">Móveis Planejados</p>
           </div>
-          <div className="flex items-center gap-2 text-sm">
+          <button
+            type="button"
+            onClick={() => setMenuOpen((open) => !open)}
+            aria-expanded={menuOpen}
+            aria-label="Menu"
+            className="rounded-md border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 md:hidden"
+          >
+            {menuOpen ? '✕' : '☰ Menu'}
+          </button>
+          {/* No celular os botões viram um menu suspenso. */}
+          <div
+            onClick={() => setMenuOpen(false)}
+            className={`${menuOpen ? 'flex' : 'hidden'} items-center gap-2 text-sm md:flex max-md:absolute max-md:right-4 max-md:top-full max-md:z-30 max-md:mt-1 max-md:w-60 max-md:flex-col max-md:items-stretch max-md:rounded-xl max-md:border max-md:border-slate-200 max-md:bg-white max-md:p-2 max-md:shadow-lg max-md:[&>button]:text-left`}
+          >
             <HelpButton topic="inicio" className="!text-sm !px-3" />
             <button
               type="button"
@@ -137,7 +151,7 @@ export function HomeScreen({
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-6 py-10">
+      <main className="mx-auto max-w-5xl px-6 py-10 max-md:px-4 max-md:py-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Seus projetos</h1>
@@ -190,7 +204,7 @@ export function HomeScreen({
         ) : null}
 
         {isSupabaseConfigured ? (
-          <div className="mt-8 flex gap-1 border-b border-slate-200">
+          <div className="mt-8 flex gap-1 overflow-x-auto border-b border-slate-200 [&>button]:shrink-0">
             {(['projetos', 'clientes', 'agenda', 'financeiro'] as const).map((id) => (
               <button
                 key={id}

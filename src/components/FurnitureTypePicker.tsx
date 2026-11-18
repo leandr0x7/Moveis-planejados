@@ -219,8 +219,8 @@ export function FurnitureTypePicker({
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5 max-md:px-4 max-md:py-2.5">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-sm font-bold text-white">
               MP
@@ -240,11 +240,35 @@ export function FurnitureTypePicker({
             ) : null}
           </div>
         </div>
+        {/* Categorias num menu superior fixo: rola para o lado no celular. */}
+        <nav
+          className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-6 pb-3 max-md:px-4 [&>button]:shrink-0"
+          role="tablist"
+          aria-label="Grupos de móveis"
+        >
+          {FURNITURE_FAMILIES.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={item.id === family}
+              onClick={() => {
+                handleSelectFamily(item.id);
+                document.getElementById('modelos')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition ${
+                item.id === family ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {item.name}
+            </button>
+          ))}
+        </nav>
       </header>
 
       <form
         onSubmit={handleSubmit}
-        className="mx-auto grid max-w-7xl gap-8 px-6 py-8 lg:grid-cols-[minmax(0,1fr)_440px]"
+        className="mx-auto grid max-w-7xl gap-8 px-6 py-8 lg:grid-cols-[minmax(0,1fr)_440px] max-md:px-4 max-md:py-5 max-lg:pb-24"
       >
         <div className="space-y-8">
           <section>
@@ -314,27 +338,8 @@ export function FurnitureTypePicker({
             ) : null}
           </section>
 
-          <section>
-            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Grupos de móveis">
-              {FURNITURE_FAMILIES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={item.id === family}
-                  onClick={() => handleSelectFamily(item.id)}
-                  className={`rounded-full px-4 py-2 text-sm font-medium transition ${
-                    item.id === family
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-white text-slate-600 shadow-sm hover:bg-slate-100'
-                  }`}
-                >
-                  {item.name}
-                </button>
-              ))}
-            </div>
-
-            <ul className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <section id="modelos" className="scroll-mt-36">
+            <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {familyTypes.map((type) => {
                 const active = type.id === furnitureType;
                 return (
@@ -551,7 +556,7 @@ export function FurnitureTypePicker({
 
           <button
             type="submit"
-            className="w-full rounded-xl bg-slate-900 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-700"
+            className="w-full rounded-xl bg-slate-900 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-700 max-lg:fixed max-lg:inset-x-4 max-lg:bottom-4 max-lg:z-20 max-lg:w-auto max-lg:shadow-lg"
           >
             {furnitureType === 'personalizado' ? 'Começar vazio' : 'Criar projeto'}
           </button>
