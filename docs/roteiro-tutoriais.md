@@ -63,19 +63,20 @@ Situação: ✅ pronto · 📝 roteiro proposto (ainda não gravado)
 | 7 | E aqui você escolhe se o cliente vê o valor de cada peça ou só o total. | Destaque na opção "Mostrar o valor de cada peça" |
 | 8 | Preços definidos. Agora é mostrar o móvel no ambiente do cliente. | Destaque em "3 Ambiente" |
 
-## 5. Mostrar no ambiente 📝
+## 5. Mostrar no ambiente ✅
 *Abertura: "Mostrar no ambiente — O cliente vê o móvel na casa dele" · Próximo: Enviar a proposta*
 
 | # | Fala | Na tela |
 |---|---|---|
-| 1 | Na aba Ambiente, escolha um cenário 3D: sala, cozinha, quarto, escritório ou banheiro. | Clica num cenário |
-| 2 | Arraste o móvel pelo chão até o lugar certo. | Arrasta o móvel |
-| 3 | Em Adicionar objeto há mais de 70 itens, como sofá, cama e mesa, separados por cômodo. | Abre "Adicionar objeto" |
-| 4 | Selecione um objeto para girar, apagar ou mudar de lugar. Troque também a cor da parede e do piso. | Gira um objeto; muda a parede |
-| 5 | Prefere a casa real do cliente? Em Foto do cliente, envie a foto do local. | Clica em "Foto do cliente" |
-| 6 | Ajuste a câmera, a distância e o giro até o móvel encaixar na foto. | Mexe nos controles |
-| 7 | E com a Imagem realista com IA, o sistema gera uma foto de catálogo do móvel naquele ambiente. | Destaque no botão da IA |
-| 8 | Ambiente pronto. Agora vamos montar a proposta. | Destaque em "4 Proposta" |
+| 1 | Na aba Ambiente você coloca o móvel num cômodo, para o cliente se imaginar com ele em casa. Clique em Cenário 3D pronto. | Clica em "+ Cenário 3D pronto" |
+| 2 | Escolha o cômodo: sala, cozinha, quarto, escritório ou banheiro. Ele já vem montado, com o seu móvel dentro. | Clica em "Quarto"; o quarto 3D aparece |
+| 3 | Arraste o móvel pelo chão até o lugar certo. | Arrasta o guarda-roupa para a parede |
+| 4 | Em Adicionar objeto há mais de setenta itens, separados por cômodo. Clique e ele entra na cena. | Clica em "Cômoda +" |
+| 5 | Selecione um objeto para mover, girar ou apagar. Aqui, a cômoda vai para o canto do quarto. | Arrasta a cômoda |
+| 6 | Troque a cor da parede e o piso, e ajuste o tamanho do cômodo para ficar igual ao do cliente. | Parede fica verde-sálvia |
+| 7 | Prefere a casa real do cliente? Em Foto do cliente, envie a foto do local e encaixe o móvel nela. | Destaque em "+ Foto do cliente" |
+| 8 | E com a Imagem realista, a inteligência artificial gera uma foto de catálogo do móvel naquele ambiente. | Destaque em "Gerar imagem realista" |
+| 9 | Ambiente pronto. Agora é só montar a proposta para o cliente. | Destaque em "4 Proposta" |
 
 ## 6. Enviar a proposta 📝
 *Abertura: "Enviar a proposta — Apresentação profissional em PDF ou link" · Próximo: Meus dados e materiais*

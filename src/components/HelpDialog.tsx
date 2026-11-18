@@ -95,6 +95,7 @@ const TOPICS: HelpTopic[] = [
     id: 'ambiente',
     title: 'Mostrar no ambiente',
     intro: 'Coloque o móvel pronto num cômodo para o cliente se enxergar com ele em casa.',
+    video: '/tutoriais/ambiente.mp4',
     steps: [
       '"Cenário 3D": escolha sala, cozinha, quarto, escritório ou banheiro. O cômodo já vem montado.',
       'Arraste o seu móvel e os objetos pelo chão. Em "Adicionar objeto" há mais de 70 itens separados por categoria (sala, cozinha, quarto, banheiro…).',

@@ -63,6 +63,10 @@ const px = (b) => ({ x: b.x * SCALE, y: b.y * SCALE, w: b.w * SCALE, h: b.h * SC
 async function executar(passo) {
   if (passo.clicar) await page.mouse.click(...centro(await caixa(passo.clicar)));
   if (passo.digitar) await page.locator(passo.digitar[0]).fill(passo.digitar[1]);
+  // aguardar: espera esse texto aparecer (telas que carregam devagar, como o 3D).
+  if (passo.aguardar) {
+    await page.waitForFunction((t) => document.body.innerText.includes(t), { timeout: 90000 }, passo.aguardar);
+  }
   await wait(passo.esperar ?? 300);
 }
 
