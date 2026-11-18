@@ -1,6 +1,6 @@
 // Gera a narração de cada cena (public/<area>/voz-NN.wav) e grava a duração em cenas.json.
-// Voz: Gemini TTS se houver GEMINI_API_KEY (no ambiente ou no .env.local da raiz);
-// senão a voz "Maria" do Windows, só como prévia.
+// Voz: Gemini TTS se houver GEMINI_API_KEY (no ambiente ou no .env.local da raiz); senão Piper
+// (voz neural offline, em .tts/); senão a voz "Maria" do Windows.
 // Uso: node scripts/voz.mjs montar
 import fs from 'node:fs';
 import path from 'node:path';
@@ -85,6 +85,21 @@ async function gemini(key, modelo, texto) {
   return wav(Buffer.from(parte.inlineData.data, 'base64'), rate);
 }
 
+// Piper: voz neural gratuita e offline (instalada em tutoriais/.tts; ver README).
+const PIPER = path.resolve('.tts', 'Scripts', 'python.exe');
+const PIPER_VOZ = path.resolve('.tts', 'vozes', `${process.env.PIPER_VOZ ?? 'pt_BR-faber-medium'}.onnx`);
+const temPiper = fs.existsSync(PIPER) && fs.existsSync(PIPER_VOZ);
+
+function piper(texto, destino) {
+  const entrada = `${destino}.txt`;
+  fs.writeFileSync(entrada, texto, 'utf8');
+  execFileSync(PIPER, ['-m', 'piper', '-m', PIPER_VOZ, '-f', destino, '--length-scale', '1.05', '--sentence-silence', '0.25', '-i', entrada], {
+    env: { ...process.env, PYTHONUTF8: '1' },
+  });
+  fs.rmSync(entrada);
+  return fs.readFileSync(destino);
+}
+
 function windows(texto, destino) {
   const ps = [
     'Add-Type -AssemblyName System.Speech',
@@ -101,12 +116,19 @@ function windows(texto, destino) {
 
 const key = chaveGemini();
 const modelo = key ? await modeloTts(key) : null;
-console.log('voz:', modelo ? `Gemini ${modelo}` : 'Windows Maria (prévia — coloque GEMINI_API_KEY no .env.local para a voz da IA)');
+console.log(
+  'voz:',
+  modelo ? `Gemini ${modelo}` : temPiper ? `Piper ${path.basename(PIPER_VOZ, '.onnx')}` : 'Windows Maria (prévia)',
+);
 
 for (const [i, cena] of dados.cenas.entries()) {
   const nome = `voz-${String(i + 1).padStart(2, '0')}.wav`;
   const destino = path.join(dir, nome);
-  const audio = modelo ? await gemini(key, modelo, cena.fala) : windows(cena.fala, destino);
+  const audio = modelo
+    ? await gemini(key, modelo, cena.fala)
+    : temPiper
+      ? piper(cena.fala, destino)
+      : windows(cena.fala, destino);
   fs.writeFileSync(destino, audio);
   cena.voz = `${area}/${nome}`;
   cena.segundos = Math.round(duracao(audio) * 100) / 100;

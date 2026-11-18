@@ -27,16 +27,19 @@ async function caixa(alvo) {
   const box = await page.evaluate((alvo) => {
     let el = null;
     if (alvo.startsWith('texto:')) {
-      const texto = alvo.slice(6).trim();
+      // "texto:Adicionar@2" = a 2ª ocorrência exata desse texto na página.
+      const [texto, ordem] = alvo.slice(6).trim().split('@');
       const visiveis = [...document.querySelectorAll('body *')].filter((e) => {
         const r = e.getBoundingClientRect();
         return r.width > 0 && r.height > 0;
       });
       const norm = (e) => (e.innerText ?? '').replace(/\s+/g, ' ').trim();
       const area = (e) => e.getBoundingClientRect().width * e.getBoundingClientRect().height;
-      const exatos = visiveis.filter((e) => norm(e) === texto);
+      const todos = visiveis.filter((e) => norm(e) === texto);
+      // Só o mais interno: um <form> com o mesmo texto do botão não conta como outra ocorrência.
+      const exatos = todos.filter((e) => !todos.some((o) => o !== e && e.contains(o)));
       const parciais = visiveis.filter((e) => norm(e).includes(texto));
-      el = exatos[0] ?? parciais.sort((a, b) => area(a) - area(b))[0] ?? null;
+      el = exatos[Number(ordem ?? 1) - 1] ?? parciais.sort((a, b) => area(a) - area(b))[0] ?? null;
       // Clica no botão/link que contém o texto, não só no <span>.
       el = el?.closest('button, a, label, [role=tab]') ?? el;
     } else {
@@ -67,6 +70,19 @@ await page.goto(url, { waitUntil: 'networkidle0' });
 for (const passo of roteiro.inicio) await executar(passo);
 
 const saida = [];
+// EXPLORAR=1: para depois do início e lista o que dá para clicar (para escrever o roteiro).
+if (process.env.EXPLORAR) {
+  const itens = await page.$$eval('button, [role=tab], input, select, label, h1, h2, h3', (els) =>
+    els
+      .filter((e) => e.offsetParent)
+      .map((e) => `${e.tagName.toLowerCase()}:${(e.innerText || e.placeholder || e.ariaLabel || e.value || '').replace(/\s+/g, ' ').slice(0, 50)}`),
+  );
+  console.log(itens.join(' | '));
+  await page.screenshot({ path: path.join(outDir, 'explorar.png'), fullPage: true });
+  await browser.close();
+  process.exit(0);
+}
+
 for (const [i, cena] of roteiro.cenas.entries()) {
   for (const passo of cena.preparar ?? []) await executar(passo);
   const nome = String(i + 1).padStart(2, '0');
@@ -76,7 +92,9 @@ for (const [i, cena] of roteiro.cenas.entries()) {
   const registro = { fala: cena.fala, alvo: px(box), antes: `${area}/${nome}-a.png` };
 
   if (cena.clicar) {
-    await page.mouse.click(...centro(box));
+    // limpar: seleciona o que já está no campo antes de digitar por cima.
+    await page.mouse.click(...centro(box), { count: cena.limpar ? 3 : 1 });
+    if (cena.digitar) await page.keyboard.type(cena.digitar, { delay: 40 });
     await page.mouse.move(0, 0);
     await wait(cena.esperar ?? 800);
     await page.screenshot({ path: path.join(outDir, `${nome}-b.png`) });

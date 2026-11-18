@@ -78,6 +78,7 @@ const TOPICS: HelpTopic[] = [
     id: 'precos',
     title: 'Definir os preços',
     intro: 'O cliente vê o valor de cada peça que você definir. O custo e a margem ficam só com você.',
+    video: '/tutoriais/precos.mp4',
     steps: [
       'Cada peça mostra o custo do material. Digite o preço de venda no campo da peça, ou deixe em branco para o sistema somar a margem.',
       'Ajuste a margem de lucro geral e o desconto, se quiser.',
