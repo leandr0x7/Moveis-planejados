@@ -78,19 +78,20 @@ Situação: ✅ pronto · 📝 roteiro proposto (ainda não gravado)
 | 8 | E com a Imagem realista, a inteligência artificial gera uma foto de catálogo do móvel naquele ambiente. | Destaque em "Gerar imagem realista" |
 | 9 | Ambiente pronto. Agora é só montar a proposta para o cliente. | Destaque em "4 Proposta" |
 
-## 6. Enviar a proposta 📝
+## 6. Enviar a proposta ✅
 *Abertura: "Enviar a proposta — Apresentação profissional em PDF ou link" · Próximo: Meus dados e materiais*
 
 | # | Fala | Na tela |
 |---|---|---|
-| 1 | Na aba Proposta o sistema junta tudo numa apresentação: capa, o móvel, os ambientes e os valores. | Prévia da apresentação |
-| 2 | Escreva o texto de abertura, ou peça para a IA sugerir um. | Destaque no texto de abertura |
-| 3 | Em Condições comerciais, coloque prazo, entrada, parcelas, validade e o que está incluso. | Preenche as condições |
-| 4 | Baixe o PDF, que já vem com campo para o cliente assinar. | Clica em baixar PDF |
-| 5 | Ou publique o link e mande pelo WhatsApp. | Clica em publicar link |
-| 6 | Pelo link, o cliente aprova a proposta ou pede ajuste. A resposta aparece aqui e o projeto muda de etapa sozinho. | Destaque em "Respostas do cliente" |
-| 7 | Marque Mostrar no meu portfólio para o trabalho aparecer na sua página, sem os preços. | Marca a opção |
-| 8 | Proposta enviada. Agora é só esperar o sim do cliente. | Fim |
+| 1 | Na aba Proposta o sistema junta tudo numa apresentação: o móvel, as medidas, as peças e os valores. | Destaque em "Peças do seu móvel" |
+| 2 | Comece pelo nome do cliente. Ele aparece na capa da proposta. | Digita "Maria Souza" |
+| 3 | A versão Interno é só para a oficina, com custos, chapas e lista de corte. A versão Cliente não mostra o seu custo nem o lucro. | Clica em "Interno (oficina)" |
+| 4 | No Texto de abertura, escreva uma mensagem para o cliente, ou clique em Escrever com IA para receber uma sugestão. | Destaque em "Escrever com IA" |
+| 5 | Em Condições comerciais, coloque o prazo de entrega, a montagem, a entrada, as parcelas e a validade. | Digita 25 dias de entrega |
+| 6 | Deixe marcado o campo de aceite: o PDF sai com espaço para o cliente assinar e datar. | Destaque no campo de aceite |
+| 7 | Clique em Baixar PDF para imprimir ou mandar o arquivo. | Destaque em "Baixar PDF" |
+| 8 | Ou publique o link e mande pelo WhatsApp. Pelo link, o cliente aprova ou pede ajuste, e o projeto muda de etapa sozinho. | Destaque em "Publicar link para o cliente" |
+| 9 | Proposta enviada. Agora é só esperar o sim do cliente. | Destaque em "4 Proposta" |
 
 ## 7. Meus dados e materiais 📝
 *Abertura: "Meus dados e materiais — Configure uma vez, vale para todos os projetos" · Próximo: —*

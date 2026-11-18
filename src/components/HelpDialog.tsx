@@ -113,6 +113,7 @@ const TOPICS: HelpTopic[] = [
     id: 'proposta',
     title: 'Enviar a proposta',
     intro: 'Junta tudo numa apresentação profissional para o cliente.',
+    video: '/tutoriais/proposta.mp4',
     steps: [
       'Confira se seu nome (ou da marcenaria), telefone e cidade estão preenchidos em "Meus dados".',
       'Escreva o texto de abertura ou use a IA para sugerir um.',
