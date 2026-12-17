@@ -10,7 +10,7 @@
  * de exemplo, sem salvar) — e a autenticação simplesmente não é exigida, para
  * que dê para orçar sem depender de backend.
  */
-import type { Session, User } from '@supabase/supabase-js';
+import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabaseClient';
 
 export type AuthResult = { ok: true; message: string | null } | { ok: false; message: string };
@@ -153,9 +153,4 @@ export function onPasswordRecovery(handler: () => void): () => void {
 export async function signOut(): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
   await supabase.auth.signOut();
-}
-
-export function describeUser(user: User | null): string {
-  if (!user) return 'visitante';
-  return user.email ?? user.id.slice(0, 8);
 }

@@ -5,7 +5,7 @@
  * marcenaria) é um botão daqui ou do topo do editor.
  */
 import { useEffect, useState } from 'react';
-import { describeUser, signOut } from '../lib/auth';
+import { signOut } from '../lib/auth';
 import { formatCurrency, formatDate } from '../lib/format';
 import { getFurnitureType } from '../lib/furnitureTypes';
 import { listProjects, setProjectStage } from '../lib/projectStorage';
@@ -51,6 +51,34 @@ export function HomeScreen({
   const [stageFilter, setStageFilter] = useState<ProjectStage | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const user = session?.user ?? null;
+  const email = user?.email ?? 'Sem conta (visitante)';
+  const businessName = typeof user?.user_metadata?.business_name === 'string' ? user.user_metadata.business_name.trim() : '';
+  const displayName = businessName || user?.email?.split('@')[0] || 'Visitante';
+  // Cor fixa por pessoa, tirada do nome (como o avatar do Claude).
+  const avatarColor = `hsl(${[...displayName].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360} 55% 45%)`;
+  const planName = PLAN_DEFS[subscription.plan].name;
+  const usage =
+    subscription.plan === 'gratis'
+      ? `${subscription.trialUsed} de ${TRIAL_PROJECTS} projetos`
+      : subscription.currentPeriodEnd
+        ? `renova ${formatDate(subscription.currentPeriodEnd)}`
+        : '';
+
+  function leave() {
+    if (session) {
+      void signOut();
+      return;
+    }
+    // Visitante: volta para a tela de entrar.
+    try {
+      sessionStorage.removeItem('oficina-guest-mode');
+    } catch {
+      /* ignore */
+    }
+    window.location.reload();
+  }
+
   async function handleStage(id: string, stage: ProjectStage) {
     const previous = projects;
     setProjects((current) => current.map((project) => (project.id === id ? { ...project, stage } : project)));
@@ -90,56 +118,9 @@ export function HomeScreen({
             </div>
             <p className="text-base font-semibold text-slate-900">Móveis Planejados</p>
           </div>
-          <button
-            type="button"
-            onClick={() => setMenuOpen((open) => !open)}
-            aria-expanded={menuOpen}
-            aria-label="Menu"
-            className="rounded-md border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 md:hidden"
-          >
-            {menuOpen ? '✕' : '☰ Menu'}
-          </button>
-          {/* No celular os botões viram um menu suspenso. */}
-          <div
-            onClick={() => setMenuOpen(false)}
-            className={`${menuOpen ? 'flex' : 'hidden'} items-center gap-2 text-sm md:flex max-md:absolute max-md:right-4 max-md:top-full max-md:z-30 max-md:mt-1 max-md:w-60 max-md:flex-col max-md:items-stretch max-md:rounded-xl max-md:border max-md:border-slate-200 max-md:bg-white max-md:p-2 max-md:shadow-lg max-md:[&>button]:text-left`}
-          >
-            <HelpButton topic="inicio" className="!text-sm !px-3" />
-            <button
-              type="button"
-              onClick={onOpenPlans}
-              className="rounded-md px-3 py-1.5 font-medium text-slate-600 hover:bg-slate-100"
-            >
-              Minha conta · {PLAN_DEFS[subscription.plan].name}
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenSettings('marcenaria')}
-              className="rounded-md px-3 py-1.5 font-medium text-slate-600 hover:bg-slate-100"
-            >
-              Meus dados
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenSettings('materiais')}
-              className="rounded-md px-3 py-1.5 font-medium text-slate-600 hover:bg-slate-100"
-            >
-              Materiais e preços
-            </button>
-            {isSupabaseConfigured ? (
-              <>
-                <span className="hidden text-xs text-slate-400 sm:inline">
-                  {describeUser(session?.user ?? null)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => signOut()}
-                  className="rounded-md px-3 py-1.5 font-medium text-red-500 hover:bg-red-50"
-                >
-                  Sair
-                </button>
-              </>
-            ) : (
+          <div className="flex items-center gap-2 text-sm">
+            <HelpButton topic="inicio" className="!text-sm !px-3 whitespace-nowrap" />
+            {isSupabaseConfigured ? null : (
               <span
                 className="rounded-md bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700"
                 title="Preencha VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY para salvar e publicar."
@@ -147,6 +128,72 @@ export function HomeScreen({
                 modo local
               </span>
             )}
+            {/* Conta no estilo "avatar · plano": o menu junta perfil, uso, plano e sair. */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMenuOpen((open) => !open)}
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
+                className="flex items-center gap-2 rounded-lg py-1 pl-1 pr-2 hover:bg-slate-100"
+              >
+                <span
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white"
+                  style={{ background: avatarColor }}
+                >
+                  {displayName.charAt(0).toUpperCase()}
+                </span>
+                <span className="max-w-40 truncate font-medium text-slate-900 max-sm:hidden">{displayName}</span>
+                <span className="text-slate-400 max-sm:hidden">· {planName}</span>
+                <span aria-hidden className="text-xs text-slate-400">⌄</span>
+              </button>
+              {menuOpen ? (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Fechar menu"
+                    className="fixed inset-0 z-30 cursor-default"
+                    onClick={() => setMenuOpen(false)}
+                  />
+                  <div
+                    role="menu"
+                    onClick={() => setMenuOpen(false)}
+                    onKeyDown={(event) => event.key === 'Escape' && setMenuOpen(false)}
+                    className="absolute right-0 top-full z-40 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-2 text-sm shadow-xl [&>button]:flex [&>button]:w-full [&>button]:items-center [&>button]:gap-3 [&>button]:rounded-lg [&>button]:px-3 [&>button]:py-2 [&>button]:text-left [&>button]:text-slate-700 [&>button:hover]:bg-slate-100"
+                  >
+                    <p className="truncate px-3 pb-2 pt-1 text-xs text-slate-500">{email}</p>
+                    <button type="button" role="menuitem" onClick={() => onOpenSettings('marcenaria')}>
+                      <span aria-hidden>⚙</span> Meus dados
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => onOpenSettings('materiais')}>
+                      <span aria-hidden>▦</span> Materiais e preços
+                    </button>
+                    <button type="button" role="menuitem" onClick={onOpenPlans}>
+                      <span aria-hidden>◔</span> Uso
+                      <span className="ml-auto whitespace-nowrap text-xs text-slate-400">{usage}</span>
+                    </button>
+                    <hr className="my-1.5 border-slate-200" />
+                    {subscription.plan !== 'empresarial' ? (
+                      <button type="button" role="menuitem" onClick={onOpenPlans}>
+                        <span aria-hidden>↑</span> Subir de plano
+                      </button>
+                    ) : null}
+                    <button type="button" role="menuitem" onClick={onOpenPlans}>
+                      <span aria-hidden>★</span> Conta e plano
+                      <span className="ml-auto whitespace-nowrap text-xs text-slate-400">{planName}</span>
+                    </button>
+                    {isSupabaseConfigured ? (
+                      <>
+                        <hr className="my-1.5 border-slate-200" />
+                        <button type="button" role="menuitem" onClick={leave}>
+                          <span aria-hidden>⎋</span> {session ? 'Sair' : 'Entrar ou criar conta'}
+                        </button>
+                      </>
+                    ) : null}
+                  </div>
+                </>
+              ) : null}
+            </div>
           </div>
         </div>
       </header>
