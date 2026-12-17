@@ -13,8 +13,23 @@ export type RenderResult =
   | { ok: true; image: string; mimeType: string }
   | { ok: false; status: number; code: string; error: string };
 
+// Tolera o que costuma vir colado junto: espaços, aspas, quebra de linha, ou "id:segredo" num campo só.
+const clean = (value: string | undefined) => (value ?? '').trim().replace(/^["']|["']$/g, '').trim();
+function credentials(): [string, string] {
+  const id = clean(Deno.env.get('HIGGSFIELD_KEY_ID'));
+  const secret = clean(Deno.env.get('HIGGSFIELD_KEY_SECRET'));
+  // A chave completa "id:segredo" colada em qualquer um dos dois campos.
+  const full = [secret, id].find((value) => value.includes(':'));
+  if (full) {
+    const [left, ...rest] = full.split(':');
+    return [left.trim(), rest.join(':').trim()];
+  }
+  return [id, secret];
+}
+
 export function higgsfieldConfigured(): boolean {
-  return Boolean(Deno.env.get('HIGGSFIELD_KEY_ID') && Deno.env.get('HIGGSFIELD_KEY_SECRET'));
+  const [id, secret] = credentials();
+  return Boolean(id && secret);
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -23,14 +38,22 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const ASPECT_FIX: Record<string, string> = { '4:5': '3:4', '5:4': '4:3' };
 
 export async function renderWithHiggsfield(prompt: string, imageBase64: string, mimeType: string, aspect: string): Promise<RenderResult> {
-  const auth = { Authorization: `Key ${Deno.env.get('HIGGSFIELD_KEY_ID')}:${Deno.env.get('HIGGSFIELD_KEY_SECRET')}` };
+  const [keyId, keySecret] = credentials();
+  const auth = { Authorization: `Key ${keyId}:${keySecret}` };
   const fail = (status: number, code: string, error: string): RenderResult => ({ ok: false, status, code, error });
 
-  async function api(path: string, init: RequestInit = {}) {
+  // A documentação ainda aceita os cabeçalhos antigos: se o atual der 401, tenta eles uma vez.
+  let legacy = false;
+  async function api(path: string, init: RequestInit = {}): Promise<Response> {
+    const credentialHeaders = legacy ? { 'hf-api-key': keyId, 'hf-secret': keySecret } : auth;
     const response = await fetch(path.startsWith('http') ? path : `${API}${path}`, {
       ...init,
-      headers: { ...auth, 'content-type': 'application/json', ...(init.headers ?? {}) },
+      headers: { ...credentialHeaders, 'content-type': 'application/json', ...(init.headers ?? {}) },
     });
+    if (response.status === 401 && !legacy) {
+      legacy = true;
+      return api(path, init);
+    }
     if (!response.ok) {
       const detail = (await response.text()).slice(0, 500);
       console.error(`higgsfield ${path} ${response.status} ${response.headers.get('x-correlation-id') ?? ''}: ${detail}`);
@@ -39,6 +62,11 @@ export async function renderWithHiggsfield(prompt: string, imageBase64: string, 
   }
 
   function fromStatus(status: number): RenderResult {
+    if (status === 401) {
+      // Só o formato, nunca o valor: ajuda a ver se o segredo veio trocado ou cortado.
+      const shape = (v: string) => `${v.length} chars${v.includes(':') ? ', tem ":"' : ''}${/\s/.test(v) ? ', tem espaço' : ''}`;
+      console.error(`higgsfield credenciais: id=${shape(keyId)} secret=${shape(keySecret)}`);
+    }
     if (status === 401) return fail(503, 'not_configured', 'A IA de imagem está com a chave inválida. Avise o suporte.');
     if (status === 403) return fail(503, 'no_quota', 'A imagem realista está indisponível: a conta de IA do sistema está sem créditos. Avise o suporte.');
     if (status === 429) return fail(503, 'busy', 'A IA atingiu o limite de uso por agora. Tente de novo daqui a alguns minutos.');
