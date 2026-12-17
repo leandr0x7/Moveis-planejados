@@ -556,6 +556,44 @@ export async function listProposalResponses(projectId: string): Promise<Proposal
   }));
 }
 
+export interface UnreadResponse {
+  id: string;
+  status: 'aprovado' | 'ajuste';
+  clientName: string;
+  message: string | null;
+  createdAt: string;
+  projectId: string;
+  projectName: string;
+}
+
+/** Respostas de clientes ainda não vistas (sino da tela inicial). Banco sem fase9.sql: lista vazia. */
+export async function listUnreadResponses(): Promise<UnreadResponse[]> {
+  const { data, error } = await client()
+    .from('proposal_responses')
+    .select('id, status, client_name, message, created_at, project_shares!inner(project_id, projects(name))')
+    .is('read_at', null)
+    .order('created_at', { ascending: false })
+    .limit(30);
+  if (error) return [];
+  return (data ?? []).map((row) => {
+    const share = row.project_shares as unknown as { project_id: string; projects: { name: string } | null };
+    return {
+      id: row.id as string,
+      status: row.status as 'aprovado' | 'ajuste',
+      clientName: row.client_name as string,
+      message: (row.message as string | null) ?? null,
+      createdAt: row.created_at as string,
+      projectId: share.project_id,
+      projectName: share.projects?.name ?? 'Projeto',
+    };
+  });
+}
+
+export async function markResponsesRead(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await client().rpc('marcar_respostas_lidas', { p_ids: ids });
+}
+
 /** Muda a etapa do projeto no funil de vendas. */
 export async function setProjectStage(projectId: string, stage: ProjectStage): Promise<void> {
   const { error } = await client().from('projects').update({ stage }).eq('id', projectId);

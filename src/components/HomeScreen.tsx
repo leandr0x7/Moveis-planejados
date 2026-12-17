@@ -8,7 +8,8 @@ import { useEffect, useState } from 'react';
 import { signOut } from '../lib/auth';
 import { formatCurrency, formatDate } from '../lib/format';
 import { getFurnitureType } from '../lib/furnitureTypes';
-import { listProjects, setProjectStage } from '../lib/projectStorage';
+import { listProjects, listUnreadResponses, markResponsesRead, setProjectStage } from '../lib/projectStorage';
+import type { UnreadResponse } from '../lib/projectStorage';
 import { STAGES } from '../lib/clientStore';
 import type { ProjectStage } from '../lib/clientStore';
 import { AgendaPanel } from './AgendaPanel';
@@ -50,6 +51,8 @@ export function HomeScreen({
   const [tab, setTab] = useState<'projetos' | 'clientes' | 'agenda' | 'financeiro'>('projetos');
   const [stageFilter, setStageFilter] = useState<ProjectStage | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [unread, setUnread] = useState<UnreadResponse[]>([]);
 
   const user = session?.user ?? null;
   const email = user?.email ?? 'Sem conta (visitante)';
@@ -108,6 +111,30 @@ export function HomeScreen({
     };
   }, []);
 
+  // Respostas novas do cliente (aprovou / pediu ajuste). Recarrega ao voltar para a aba.
+  useEffect(() => {
+    if (!isSupabaseConfigured || !session) return;
+    const load = () => void listUnreadResponses().then(setUnread);
+    load();
+    window.addEventListener('focus', load);
+    return () => window.removeEventListener('focus', load);
+  }, [session]);
+
+  function openResponse(response: UnreadResponse) {
+    const ids = unread.filter((item) => item.projectId === response.projectId).map((item) => item.id);
+    setUnread((current) => current.filter((item) => item.projectId !== response.projectId));
+    void markResponsesRead(ids);
+    onOpen(response.projectId);
+  }
+
+  function markAllRead() {
+    void markResponsesRead(unread.map((item) => item.id));
+    setUnread([]);
+  }
+
+  const adjustByProject = new Set(unread.filter((item) => item.status === 'ajuste').map((item) => item.projectId));
+  const approvedByProject = new Set(unread.filter((item) => item.status === 'aprovado').map((item) => item.projectId));
+
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
@@ -128,6 +155,70 @@ export function HomeScreen({
                 modo local
               </span>
             )}
+            {session ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setBellOpen((open) => !open)}
+                  aria-expanded={bellOpen}
+                  aria-label={unread.length ? `${unread.length} respostas novas de clientes` : 'Notificações'}
+                  className="relative rounded-lg p-2 text-lg leading-none text-slate-600 hover:bg-slate-100"
+                >
+                  <span aria-hidden>🔔</span>
+                  {unread.length ? (
+                    <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                      {unread.length}
+                    </span>
+                  ) : null}
+                </button>
+                {bellOpen ? (
+                  <>
+                    <button type="button" aria-label="Fechar" className="fixed inset-0 z-30 cursor-default" onClick={() => setBellOpen(false)} />
+                    <div className="absolute right-0 top-full z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white p-2 shadow-xl max-sm:-right-12">
+                      <div className="flex items-center justify-between px-3 py-1.5">
+                        <p className="text-sm font-semibold text-slate-900">Respostas dos clientes</p>
+                        {unread.length ? (
+                          <button type="button" onClick={markAllRead} className="text-xs text-slate-500 hover:text-slate-900">
+                            Marcar como lidas
+                          </button>
+                        ) : null}
+                      </div>
+                      {unread.length === 0 ? (
+                        <p className="px-3 py-4 text-sm text-slate-500">
+                          Nada novo. Quando o cliente aprovar ou pedir ajuste pelo link da proposta, o aviso chega aqui.
+                        </p>
+                      ) : (
+                        <ul className="max-h-96 overflow-y-auto">
+                          {unread.map((item) => (
+                            <li key={item.id}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBellOpen(false);
+                                  openResponse(item);
+                                }}
+                                className="w-full rounded-lg px-3 py-2 text-left hover:bg-slate-100"
+                              >
+                                <span className={`text-xs font-semibold ${item.status === 'ajuste' ? 'text-amber-700' : 'text-emerald-700'}`}>
+                                  {item.status === 'ajuste' ? '✎ Pediu ajuste' : '✓ Aprovou'}
+                                </span>
+                                <span className="block text-sm text-slate-900">
+                                  <b>{item.clientName}</b> · {item.projectName}
+                                </span>
+                                {item.message ? (
+                                  <span className="mt-0.5 line-clamp-2 block text-xs text-slate-600">“{item.message}”</span>
+                                ) : null}
+                                <span className="text-[11px] text-slate-400">{formatDate(item.createdAt)}</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
             {/* Conta no estilo "avatar · plano": o menu junta perfil, uso, plano e sair. */}
             <div className="relative">
               <button
@@ -234,6 +325,21 @@ export function HomeScreen({
           </button>
         ) : null}
 
+        {adjustByProject.size ? (
+          <button
+            type="button"
+            onClick={() => openResponse(unread.find((item) => item.status === 'ajuste')!)}
+            className="mt-6 flex w-full items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-5 py-3 text-left text-sm text-amber-900 transition hover:bg-amber-100"
+          >
+            <span>
+              ✎ {adjustByProject.size === 1 ? 'Um cliente pediu ajuste na proposta' : `${adjustByProject.size} clientes pediram ajuste`}
+              {': '}
+              <b>{unread.find((item) => item.status === 'ajuste')?.projectName}</b>
+            </span>
+            <span className="shrink-0 font-semibold">Ver →</span>
+          </button>
+        ) : null}
+
         {draftName ? (
           <button
             type="button"
@@ -313,9 +419,22 @@ export function HomeScreen({
               <li key={project.id} className="flex flex-col rounded-xl border border-slate-200 bg-white shadow-sm transition hover:border-slate-400 hover:shadow">
                 <button
                   type="button"
-                  onClick={() => onOpen(project.id)}
+                  onClick={() => {
+                    const response = unread.find((item) => item.projectId === project.id);
+                    if (response) openResponse(response);
+                    else onOpen(project.id);
+                  }}
                   className="block h-full w-full p-4 text-left"
                 >
+                  {adjustByProject.has(project.id) ? (
+                    <span className="mb-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                      ✎ Pediu ajuste
+                    </span>
+                  ) : approvedByProject.has(project.id) ? (
+                    <span className="mb-1 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                      ✓ Aprovou
+                    </span>
+                  ) : null}
                   <span className="block truncate text-base font-semibold text-slate-900">
                     {project.name}
                   </span>

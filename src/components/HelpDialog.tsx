@@ -156,13 +156,13 @@ export function HelpDialog({ topic, onClose }: HelpDialogProps) {
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center !whitespace-normal bg-slate-900/50 p-4 max-sm:p-0" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Ajuda"
         onClick={(event) => event.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl max-sm:h-full max-sm:max-h-none max-sm:rounded-none"
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
           <h2 className="text-base font-semibold text-slate-900">Ajuda e tutoriais</h2>

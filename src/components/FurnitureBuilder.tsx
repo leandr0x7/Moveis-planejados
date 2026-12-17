@@ -1140,9 +1140,10 @@ export function FurnitureBuilder() {
             type="button"
             onClick={() => setScreen('inicio')}
             title="Voltar aos projetos"
+            aria-label="Voltar aos projetos"
             className="rounded-md px-2 py-1.5 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900"
           >
-            ← Projetos
+            ←<span className="max-md:hidden"> Projetos</span>
           </button>
           <div className="min-w-0">
             <input
@@ -1160,7 +1161,7 @@ export function FurnitureBuilder() {
 
         <nav
           aria-label="Passos do projeto"
-          className="flex items-center gap-1 max-md:order-last max-md:-mx-3 max-md:w-[calc(100%+1.5rem)] max-md:overflow-x-auto max-md:px-3"
+          className="flex items-center gap-1 max-md:order-last max-md:grid max-md:w-full max-md:grid-cols-4"
         >
           {STEPS.map((item, index) => (
             <button
@@ -1168,7 +1169,7 @@ export function FurnitureBuilder() {
               type="button"
               onClick={() => setStep(item.id)}
               aria-current={step === item.id ? 'step' : undefined}
-              className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
+              className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium transition max-md:justify-center max-md:gap-1 max-md:px-1 max-md:text-xs ${
                 step === item.id
                   ? 'bg-slate-900 text-white'
                   : index < stepIndex
@@ -1177,7 +1178,7 @@ export function FurnitureBuilder() {
               }`}
             >
               <span
-                className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] ${
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] max-[380px]:hidden ${
                   step === item.id ? 'bg-white text-slate-900' : 'bg-slate-200 text-slate-600'
                 }`}
               >
@@ -1193,19 +1194,21 @@ export function FurnitureBuilder() {
             type="button"
             onClick={undo}
             disabled={!canUndo}
+            aria-label="Desfazer"
             title={canUndo ? `Desfazer: ${undoLabel} (Ctrl+Z)` : 'Nada para desfazer'}
             className="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-30"
           >
-            ↶ Desfazer
+            ↶<span className="max-md:hidden"> Desfazer</span>
           </button>
           <button
             type="button"
             onClick={redo}
             disabled={!canRedo}
+            aria-label="Refazer"
             title={canRedo ? `Refazer: ${redoLabel} (Ctrl+Shift+Z)` : 'Nada para refazer'}
             className="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-30"
           >
-            ↷ Refazer
+            ↷<span className="max-md:hidden"> Refazer</span>
           </button>
           {isSupabaseConfigured ? (
             <button
@@ -1233,9 +1236,10 @@ export function FurnitureBuilder() {
             type="button"
             onClick={() => setSettingsTab('materiais')}
             title="Materiais, ferragens e seus dados"
+            aria-label="Configurações"
             className="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
           >
-            ⚙ Configurações
+            ⚙<span className="max-md:hidden"> Configurações</span>
           </button>
         </div>
       </header>

@@ -101,7 +101,7 @@ function MoneyInput({
   );
 }
 
-const cardClass = 'rounded-xl border border-slate-200 bg-white p-5';
+const cardClass = 'min-w-0 rounded-xl border border-slate-200 bg-white p-5 max-md:p-4';
 
 export function PricingStep({
   pieces,
@@ -178,10 +178,10 @@ export function PricingStep({
   const marginCheck = validateProfitMargin(profitMarginPercent);
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-5 p-6 lg:grid-cols-[1fr_320px]">
-      <div className="space-y-5">
+    <div className="mx-auto grid w-full max-w-6xl gap-5 p-6 max-md:gap-3 max-md:p-3 lg:grid-cols-[1fr_320px] [&>*]:min-w-0">
+      <div className="space-y-5 max-md:space-y-3">
         <section className={cardClass}>
-          <div className="flex items-baseline justify-between gap-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h2 className="text-base font-semibold text-slate-900">Peças</h2>
             <p className="text-xs text-slate-500">
               Deixe em branco para o sistema calcular, ou digite o seu valor.
@@ -195,8 +195,8 @@ export function PricingStep({
                 <tr className="text-left text-xs text-slate-500">
                   <th className="pb-2 font-medium">Peça</th>
                   <th className="pb-2 text-right font-medium">Qtd.</th>
-                  <th className="pb-2 text-right font-medium">Valor unitário</th>
-                  <th className="pb-2 text-right font-medium">Total</th>
+                  <th className="pb-2 text-right font-medium"><span className="max-sm:hidden">Valor unitário</span><span className="sm:hidden">Valor un.</span></th>
+                  <th className="pb-2 text-right font-medium max-sm:hidden">Total</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -207,6 +207,7 @@ export function PricingStep({
                       <td className="py-2 pr-3">
                         <span className="font-medium text-slate-800">{line.label}</span>
                         <span className="block text-xs text-slate-500">{line.detail}</span>
+                        <span className="block text-xs font-medium text-slate-700 sm:hidden">Total {formatCurrency(line.total)}</span>
                       </td>
                       <td className="py-2 text-right text-slate-600">{line.quantity}</td>
                       <td className="py-2 text-right">
@@ -234,7 +235,7 @@ export function PricingStep({
                           )}
                         </div>
                       </td>
-                      <td className="py-2 text-right font-medium text-slate-800">
+                      <td className="py-2 text-right font-medium text-slate-800 max-sm:hidden">
                         {formatCurrency(line.total)}
                       </td>
                     </tr>
@@ -373,12 +374,13 @@ export function PricingStep({
             </ul>
           ) : null}
 
-          <form onSubmit={handleAddExtra} className="mt-3 flex gap-2">
+          <form onSubmit={handleAddExtra} className="mt-3 flex gap-2 max-sm:flex-wrap">
             <input
               value={extraLabel}
               onChange={(event) => setExtraLabel(event.target.value)}
               placeholder="Ex.: Montagem e instalação"
-              className="min-w-0 flex-1 rounded-md border border-slate-300 px-2.5 py-2 text-sm"
+              aria-label="Nome do serviço"
+              className="min-w-0 flex-1 max-sm:basis-full rounded-md border border-slate-300 px-2.5 py-2 text-sm"
             />
             <input
               inputMode="decimal"
@@ -386,7 +388,7 @@ export function PricingStep({
               onChange={(event) => setExtraValue(event.target.value)}
               placeholder="R$"
               aria-label="Valor do serviço"
-              className="w-28 rounded-md border border-slate-300 px-2.5 py-2 text-right text-sm"
+              className="w-28 max-sm:flex-1 rounded-md border border-slate-300 px-2.5 py-2 text-right text-sm"
             />
             <button
               type="submit"
@@ -402,7 +404,7 @@ export function PricingStep({
         <section className="rounded-xl bg-slate-900 p-5 text-white">
           <p className="text-xs uppercase tracking-wide text-slate-400">Valor para o cliente</p>
           <p className="mt-1 text-3xl font-bold">{formatCurrency(quote.total)}</p>
-          <p className="mt-1 text-xs text-slate-400">Soma de todos os itens ao lado.</p>
+          <p className="mt-1 text-xs text-slate-400">Soma de todas as peças, ferragens e extras.</p>
         </section>
 
         <section className={cardClass}>

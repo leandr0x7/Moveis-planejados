@@ -256,8 +256,8 @@ function BusinessTab({
       {isSupabaseConfigured ? (
       <label className="block text-sm font-medium text-slate-700">
         Endereço do seu portfólio público (opcional)
-        <div className="mt-1 flex items-center gap-1 text-sm text-slate-500">
-          <span>{window.location.host}/portfolio/</span>
+        <div className="mt-1 flex items-center gap-1 text-sm text-slate-500 max-sm:flex-wrap">
+          <span className="break-all">{window.location.host}/portfolio/</span>
           <input
             value={slug}
             onChange={(event) => {
@@ -265,7 +265,7 @@ function BusinessTab({
               setSlug(slugify(event.target.value));
             }}
             placeholder="marcenaria-silva"
-            className={`${inputClass} flex-1`}
+            className={`${inputClass} min-w-0 flex-1 max-sm:basis-full`}
           />
         </div>
         <span className="mt-1 block text-xs font-normal text-slate-500">
@@ -404,7 +404,7 @@ function MaterialsTab({
           const own = Boolean(material.owner_id);
           return (
             <li key={material.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-1 max-sm:basis-full">
                 <span className="block truncate text-sm font-medium text-slate-800">{material.name}</span>
                 <span className="block text-xs text-slate-500">
                   {material.thickness_mm}mm · chapa {material.sheet_width_mm}×{material.sheet_height_mm}
@@ -544,7 +544,7 @@ function HardwareTab({
           const own = Boolean(item.owner_id);
           return (
             <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-1 max-sm:basis-full">
                 <span className="block truncate text-sm font-medium text-slate-800">{item.name}</span>
                 <span className="block text-xs text-slate-500">
                   por {item.unit_type}
@@ -625,18 +625,18 @@ export function SettingsDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 max-sm:p-0"
       onClick={onClose}
       role="presentation"
     >
       <div
         role="dialog"
         aria-label="Configurações"
-        className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+        className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl max-sm:h-full max-sm:max-h-none max-sm:rounded-none"
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
-          <div className="flex gap-1">
+        <header className="flex items-center justify-between gap-2 border-b border-slate-200 px-5 py-3 max-sm:px-3">
+          <div className="flex min-w-0 gap-1 overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap">
             {TABS.map((item) => (
               <button
                 key={item.id}
@@ -653,13 +653,13 @@ export function SettingsDialog({
           <button
             type="button"
             onClick={onClose}
-            className="text-sm text-slate-500 hover:text-slate-900"
+            className="shrink-0 text-sm text-slate-500 hover:text-slate-900"
           >
             Fechar
           </button>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">
+        <div className="min-h-0 flex-1 overflow-y-auto p-5 max-sm:p-4">
           {tab === 'marcenaria' ? <BusinessTab business={business} onSave={onSaveBusiness} /> : null}
           {tab === 'materiais' ? <MaterialsTab materials={materials} onChanged={onCatalogChanged} /> : null}
           {tab === 'ferragens' ? <HardwareTab hardware={hardware} onChanged={onCatalogChanged} /> : null}

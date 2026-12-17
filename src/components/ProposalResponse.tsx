@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { formatDate } from '../lib/format';
-import { listProposalResponses, submitProposalResponse } from '../lib/projectStorage';
+import { listProposalResponses, markResponsesRead, submitProposalResponse } from '../lib/projectStorage';
 import type { ProposalResponse } from '../lib/projectStorage';
 
 export function ClientResponseForm({ token, defaultName }: { token: string; defaultName: string }) {
@@ -97,7 +97,10 @@ export function ClientResponsesList({ projectId }: { projectId: string | null })
     if (!projectId) return;
     setLoading(true);
     try {
-      setItems(await listProposalResponses(projectId));
+      const rows = await listProposalResponses(projectId);
+      setItems(rows);
+      // Viu aqui = lida: some do sino da tela inicial.
+      void markResponsesRead(rows.map((row) => row.id));
     } catch {
       setItems(null);
     } finally {
