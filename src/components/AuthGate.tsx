@@ -176,16 +176,24 @@ export function AuthGate({ children }: AuthGateProps) {
           : 'Salvar nova senha';
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-5 py-10">
-      <div className="w-full max-w-md">
+    <div className="relative flex min-h-screen items-center justify-center gap-16 bg-slate-900 bg-[url(/referencias/closet_aberto.jpg)] bg-cover bg-center px-5 py-10">
+      <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/60 to-slate-950/40" />
+      <div className="relative hidden max-w-md text-white lg:block">
+        <p className="text-sm font-semibold uppercase tracking-widest text-amber-300">Para marceneiros</p>
+        <h2 className="mt-3 text-4xl font-bold leading-tight">Do projeto à proposta, sem papel e sem planilha.</h2>
+        <p className="mt-4 text-lg text-slate-200">
+          Monte o móvel em 3D, calcule o preço de cada peça e mande uma proposta bonita para o cliente aprovar pelo celular.
+        </p>
+      </div>
+      <div className="relative w-full max-w-md">
         <div className="mb-6 flex items-center justify-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-900 text-sm font-bold text-white">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-white text-sm font-bold text-slate-900">
             MP
           </div>
-          <p className="text-lg font-semibold text-slate-900">Móveis Planejados</p>
+          <p className="text-lg font-semibold text-white">Móveis Planejados</p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+        <div className="rounded-2xl border border-white/20 bg-white p-7 shadow-2xl">
           <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
           <p className="mt-1 text-sm text-slate-500">{subtitle}</p>
 
@@ -339,11 +347,11 @@ export function AuthGate({ children }: AuthGateProps) {
             <button
               type="button"
               onClick={continueAsGuest}
-              className="text-sm font-medium text-slate-500 hover:text-slate-900 hover:underline"
+              className="text-sm font-medium text-white hover:underline"
             >
               Continuar sem conta
             </button>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="mt-1 text-xs text-slate-300">
               Sem conta você monta, orça e baixa o PDF. Salvar e publicar o link pedem login.
             </p>
           </div>
