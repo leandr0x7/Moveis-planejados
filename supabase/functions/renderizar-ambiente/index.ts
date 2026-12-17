@@ -1,7 +1,8 @@
-// Edge Function: imagem realista do ambiente com o Gemini.
+// Edge Function: imagem realista do ambiente (Higgsfield se configurada, senão Gemini).
 //
 // Publicar (o secret é o único passo manual):
 //   supabase secrets set GEMINI_API_KEY=...
+//   ou: supabase secrets set HIGGSFIELD_KEY_ID=... HIGGSFIELD_KEY_SECRET=...
 //   supabase functions deploy renderizar-ambiente
 //
 // Segurança:
@@ -22,6 +23,7 @@ import {
   sanitizeNote,
 } from './prompts.ts';
 import type { Aspect, RenderMode, RenderStyle } from './prompts.ts';
+import { higgsfieldConfigured, renderWithHiggsfield } from './higgsfield.ts';
 
 // Tenta na ordem: se um modelo recusa (sem cota, fora do ar), passa para o próximo.
 const MODELS = [Deno.env.get('GEMINI_IMAGE_MODEL') ?? 'gemini-3.1-flash-image', 'gemini-2.5-flash-image'];
@@ -52,8 +54,9 @@ Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return json({ error: 'Método não permitido.' }, 405);
 
-  const geminiKey = Deno.env.get('GEMINI_API_KEY');
-  if (!geminiKey) return json({ error: 'A IA de imagem ainda não foi configurada.', code: 'not_configured' }, 503);
+  // Higgsfield tem prioridade quando as chaves dela estão configuradas; senão, Gemini.
+  const geminiKey = Deno.env.get('GEMINI_API_KEY') ?? '';
+  if (!geminiKey && !higgsfieldConfigured()) return json({ error: 'A IA de imagem ainda não foi configurada.', code: 'not_configured' }, 503);
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
@@ -119,6 +122,15 @@ Deno.serve(async (request: Request) => {
   }
 
   try {
+    if (higgsfieldConfigured()) {
+      const result = await renderWithHiggsfield(prompt, image, mimeType, aspect);
+      if (!result.ok) {
+        await refund();
+        return json({ error: result.error, code: result.code }, result.status);
+      }
+      return json({ image: result.image, mimeType: result.mimeType, remaining });
+    }
+
     const body = JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType, data: image } }] }],
       generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect } },
@@ -187,7 +199,8 @@ Deno.serve(async (request: Request) => {
       mimeType: part.inlineData.mimeType ?? 'image/png',
       remaining,
     });
-  } catch {
+  } catch (cause) {
+    console.error('renderizar-ambiente', cause);
     await refund();
     return json({ error: 'Falha de conexão com a IA.', code: 'network' }, 502);
   }
