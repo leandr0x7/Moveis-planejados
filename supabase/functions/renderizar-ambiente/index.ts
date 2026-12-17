@@ -23,7 +23,9 @@ import {
 } from './prompts.ts';
 import type { Aspect, RenderMode, RenderStyle } from './prompts.ts';
 
-const MODEL = Deno.env.get('GEMINI_IMAGE_MODEL') ?? 'gemini-3.1-flash-image';
+// Tenta na ordem: se um modelo recusa (sem cota, fora do ar), passa para o próximo.
+const MODELS = [Deno.env.get('GEMINI_IMAGE_MODEL') ?? 'gemini-3.1-flash-image', 'gemini-2.5-flash-image'];
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** ~4,5 MB de imagem em base64. O navegador reduz antes de enviar. */
 const MAX_BASE64_LENGTH = 6_000_000;
@@ -117,24 +119,47 @@ Deno.serve(async (request: Request) => {
   }
 
   try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': geminiKey },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType, data: image } }] }],
-          generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect } },
-        }),
-      },
-    );
+    const body = JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType, data: image } }] }],
+      generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect } },
+    });
 
-    if (!response.ok) {
-      await refund();
-      if (response.status === 429) {
-        return json({ error: 'A IA está muito ocupada agora. Tente de novo em instantes.', code: 'busy' }, 503);
+    // Pico momentâneo (429 por minuto, 500/503): espera e tenta de novo.
+    // Cota zerada ("limit: 0", cota do dia) não passa esperando: vai direto ao próximo modelo.
+    let response: Response | null = null;
+    let semCota = false;
+    let ocupado = false;
+    tentativas: for (const model of [...new Set(MODELS)]) {
+      for (const delay of [0, 2000, 5000]) {
+        if (delay) await wait(delay);
+        response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': geminiKey },
+          body,
+        });
+        if (response.ok) break tentativas;
+        // O motivo real fica no log da função (Supabase > Edge Functions > Logs).
+        const reason = (await response.text()).slice(0, 600);
+        console.error(`gemini ${model} ${response.status}: ${reason}`);
+        const zerada = /limit: 0|PerDay|free_tier|billing/i.test(reason);
+        semCota ||= zerada;
+        ocupado ||= response.status === 429 && !zerada;
+        if (![429, 500, 503].includes(response.status) || zerada) break;
       }
-      return json({ error: 'A IA não conseguiu gerar a imagem.', code: 'upstream' }, 502);
+    }
+
+    if (!response?.ok) {
+      await refund();
+      if (ocupado) {
+        return json({ error: 'A IA atingiu o limite de uso por agora. Tente de novo daqui a alguns minutos.', code: 'busy' }, 503);
+      }
+      if (semCota) {
+        return json(
+          { error: 'A imagem realista está indisponível: a conta de IA do sistema não tem cota para gerar imagens. Avise o suporte.', code: 'no_quota' },
+          503,
+        );
+      }
+      return json({ error: 'A IA não conseguiu gerar a imagem. Tente de novo.', code: 'upstream' }, 502);
     }
 
     const data = (await response.json()) as {
