@@ -51,7 +51,7 @@ export interface RenderRequest {
 
 export interface RenderResponse {
   imageDataUrl: string;
-  /** Quantas imagens ainda restam hoje. */
+  /** Quantas imagens ainda restam (hoje no plano pago, no total no teste grátis). */
   remaining: number | null;
 }
 

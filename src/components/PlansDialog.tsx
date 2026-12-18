@@ -12,6 +12,7 @@ import {
   PAID_PLAN_ORDER,
   PERIOD_LABEL,
   PLAN_DEFS,
+  TRIAL_AI_RENDERS,
   TRIAL_PROJECTS,
   formatBRL,
   priceForPeriod,
@@ -75,7 +76,7 @@ function AccountCard({ subscription }: { subscription: SubscriptionState }) {
           <p className="mt-2 text-xs text-slate-500">
             {used >= TRIAL_PROJECTS
               ? 'Seu teste grátis acabou. Assine um plano abaixo para continuar criando projetos — os que você já fez continuam salvos.'
-              : 'No teste você usa todas as funcionalidades. Ao assinar, os privilégios do plano entram na sua conta assim que o Mercado Pago confirmar o pagamento.'}
+              : `No teste você usa todas as funcionalidades e gera até ${TRIAL_AI_RENDERS} imagens de IA. Ao assinar, os privilégios do plano entram na sua conta assim que o Mercado Pago confirmar o pagamento.`}
           </p>
         </div>
       ) : (

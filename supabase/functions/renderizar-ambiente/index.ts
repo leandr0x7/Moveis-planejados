@@ -108,6 +108,9 @@ Deno.serve(async (request: Request) => {
   const admin = createClient(supabaseUrl, serviceKey);
   const { data: remaining, error: quotaError } = await admin.rpc('consume_ai_render', { p_user: userId });
   if (quotaError) {
+    if (quotaError.message.includes('ai_trial_exceeded')) {
+      return json({ error: 'Você já gerou as 3 imagens de IA do teste grátis. Assine um plano para gerar mais.', code: 'quota' }, 429);
+    }
     if (quotaError.message.includes('ai_quota_exceeded')) {
       return json(
         { error: 'Você usou as imagens de IA de hoje no seu plano. A cota volta amanhã, ou assine um plano com mais cota.', code: 'quota' },

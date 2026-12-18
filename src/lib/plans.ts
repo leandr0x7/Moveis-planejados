@@ -25,6 +25,9 @@ export interface PlanDef {
 /** Projetos que o teste grátis deixa criar (apagar não devolve). Igual a `plan_trial_projects()` em fase8.sql. */
 export const TRIAL_PROJECTS = 3;
 
+/** Imagens de IA no teste grátis, no total (não renova por dia). Igual a `plan_trial_ai_renders()` em fase10.sql. */
+export const TRIAL_AI_RENDERS = 3;
+
 export const PLAN_DEFS: Record<PlanId, PlanDef> = {
   gratis: {
     id: 'gratis',
@@ -33,7 +36,7 @@ export const PLAN_DEFS: Record<PlanId, PlanDef> = {
     monthlyPriceBRL: 0,
     features: [
       `${TRIAL_PROJECTS} projetos de teste com todas as funcionalidades`,
-      '8 imagens de IA por dia',
+      `${TRIAL_AI_RENDERS} imagens de IA no total`,
       '20 textos de IA por dia',
     ],
   },
@@ -113,6 +116,7 @@ export function priceForPeriod(plan: PlanId, periodMonths: BillingPeriodMonths):
 export interface PlanLimits {
   /** `null` = sem limite. */
   maxProjects: number | null;
+  /** Por dia nos planos pagos; no teste grátis é o total. */
   aiRenderDaily: number;
   aiTextDaily: number;
   /** Proposta ao cliente leva "gerado com [sistema]" quando true. */
@@ -122,7 +126,7 @@ export interface PlanLimits {
 }
 
 export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
-  gratis: { maxProjects: TRIAL_PROJECTS, aiRenderDaily: 8, aiTextDaily: 20, watermark: true, seats: 1 },
+  gratis: { maxProjects: TRIAL_PROJECTS, aiRenderDaily: TRIAL_AI_RENDERS, aiTextDaily: 20, watermark: true, seats: 1 },
   pro: { maxProjects: 10, aiRenderDaily: 8, aiTextDaily: 20, watermark: true, seats: 1 },
   empresarial: { maxProjects: null, aiRenderDaily: 30, aiTextDaily: 80, watermark: false, seats: 5 },
 };

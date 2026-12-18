@@ -210,7 +210,7 @@ export function AiRenderPanel({
 
       {remaining !== null ? (
         <p className="text-center text-xs text-slate-400">
-          Você ainda pode gerar {remaining} imagem(ns) hoje.
+          Você ainda pode gerar {remaining} imagem(ns).
         </p>
       ) : null}
       {error ? <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p> : null}
