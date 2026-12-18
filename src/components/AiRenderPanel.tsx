@@ -37,6 +37,36 @@ interface AiRenderPanelProps {
 
 type PhotoBase = 'composto' | 'so_foto';
 
+const EXAMPLE = [
+  { src: '/exemplos/quarto-3d.jpg', label: 'Seu 3D', alt: 'Quarto montado no 3D do sistema' },
+  { src: '/exemplos/quarto-ia.jpg', label: 'Com IA', alt: 'O mesmo quarto depois da IA, como uma foto real' },
+];
+
+/** Antes e depois: lado a lado; ampliado em tela estreita, um embaixo do outro. */
+function ExamplePair({ large = false }: { large?: boolean }) {
+  return (
+    <span className={`grid w-full ${large ? 'max-w-7xl gap-3 md:grid-cols-2' : 'grid-cols-2 gap-1.5'}`}>
+      {EXAMPLE.map((item, index) => (
+        <span key={item.src} className="relative block overflow-hidden rounded-md">
+          <img
+            src={item.src}
+            alt={item.alt}
+            loading="lazy"
+            className={`w-full object-cover ${large ? 'aspect-video' : 'aspect-[4/3]'}`}
+          />
+          <span
+            className={`absolute left-1 top-1 rounded-full px-2 py-0.5 font-semibold text-white ${
+              large ? 'text-sm' : 'text-[10px]'
+            } ${index ? 'bg-violet-600' : 'bg-slate-900/80'}`}
+          >
+            {item.label}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function AiRenderPanel({
   scene,
   sceneKind,
@@ -52,6 +82,7 @@ export function AiRenderPanel({
   const [error, setError] = useState<string | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [zoomed, setZoomed] = useState(false);
+  const [showExample, setShowExample] = useState(false);
 
   const available = isAiRenderAvailable();
   const result = scene.aiImage ?? null;
@@ -132,6 +163,19 @@ export function AiRenderPanel({
         {sceneKind === 'cena' ? ' e o ângulo que está na tela agora' : ''}.
       </p>
 
+      {!result ? (
+        <button
+          type="button"
+          onClick={() => setShowExample(true)}
+          className="block w-full rounded-lg border border-slate-200 p-1.5 text-left transition hover:border-violet-400"
+        >
+          <ExamplePair />
+          <span className="mt-1.5 block text-center text-[11px] font-medium text-violet-700">
+            Veja um exemplo. Toque para ampliar
+          </span>
+        </button>
+      ) : null}
+
       {!available ? (
         <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
           A IA precisa de conta: entre com o seu login. No modo local ela fica desligada.
@@ -205,7 +249,7 @@ export function AiRenderPanel({
         disabled={busy || !available}
         className="w-full rounded-md bg-violet-600 py-2 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
       >
-        {busy ? 'Gerando… leva até 40 s' : result ? 'Gerar outra imagem' : 'Gerar imagem realista'}
+        {busy ? 'Gerando… leva até 1 minuto' : result ? 'Gerar outra imagem' : 'Gerar imagem realista'}
       </button>
 
       {remaining !== null ? (
@@ -244,6 +288,27 @@ export function AiRenderPanel({
             className="text-xs font-medium text-red-500 hover:text-red-700"
           >
             Remover imagem de IA
+          </button>
+        </div>
+      ) : null}
+
+      {showExample ? (
+        <div
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 overflow-y-auto bg-slate-950/90 p-4 sm:p-6"
+          onClick={() => setShowExample(false)}
+          role="presentation"
+        >
+          <ExamplePair large />
+          <p className="max-w-2xl text-center text-sm text-slate-200">
+            Você monta o ambiente em 3D e a IA devolve como se fosse uma foto: luzes acesas, sol, tecidos e madeira de
+            verdade. O ângulo e o móvel são os do seu projeto.
+          </p>
+          <button
+            type="button"
+            autoFocus
+            className="rounded-md bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-100"
+          >
+            Fechar
           </button>
         </div>
       ) : null}
