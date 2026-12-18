@@ -427,7 +427,7 @@ export function AmbienteEditor({
       {/* Foto com o móvel */}
       {/* `container-type: size`: a foto se encaixa no espaço (contain) sem JavaScript. */}
       <div
-        className="flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-100 max-md:h-[60vh] max-md:flex-none"
+        className="flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-100 max-md:z-10 max-md:h-[42vh] max-md:flex-none max-md:[@media(min-height:560px)]:sticky max-md:[@media(min-height:560px)]:top-0"
         style={{ containerType: 'size' }}
       >
         {!scene || !scene.photo ? (

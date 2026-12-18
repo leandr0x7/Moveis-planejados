@@ -296,7 +296,7 @@ export function RoomEditor({
     <>
       <div
         ref={stageRef}
-        className="relative min-w-0 flex-1 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 max-md:h-[60vh] max-md:flex-none"
+        className="relative min-w-0 flex-1 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 max-md:z-10 max-md:h-[42vh] max-md:flex-none max-md:[@media(min-height:560px)]:sticky max-md:[@media(min-height:560px)]:top-0"
       >
         {stageAspect === null ? null : (
         <RoomCanvas
@@ -317,12 +317,41 @@ export function RoomEditor({
         />
         )}
         <p className="pointer-events-none absolute bottom-3 left-3 rounded-md bg-white/85 px-2.5 py-1 text-xs text-slate-600 shadow-sm">
-          Arraste o móvel ou qualquer objeto no piso · gire a visão com o botão do mouse
+          Arraste o móvel ou qualquer objeto no piso<span className="max-md:hidden"> · gire a visão com o botão do mouse</span>
         </p>
       </div>
 
       <aside className="flex w-72 shrink-0 flex-col gap-4 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 max-md:w-full max-md:overflow-visible">
-        <div>
+        {/* Primeiro do painel: fica colado na imagem, para ver o cômodo mudar enquanto arrasta. */}
+        <section className="space-y-2.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Medidas do cômodo</h3>
+          <RangeField
+            label="Largura"
+            value={room.width_mm}
+            min={ROOM_LIMITS.WIDTH_MIN_MM}
+            max={ROOM_LIMITS.WIDTH_MAX_MM}
+            step={100}
+            onChange={(value) => handleResize({ width_mm: value }, 'largura')}
+          />
+          <RangeField
+            label="Profundidade"
+            value={room.depth_mm}
+            min={ROOM_LIMITS.DEPTH_MIN_MM}
+            max={ROOM_LIMITS.DEPTH_MAX_MM}
+            step={100}
+            onChange={(value) => handleResize({ depth_mm: value }, 'profundidade')}
+          />
+          <RangeField
+            label="Pé-direito"
+            value={room.height_mm}
+            min={ROOM_LIMITS.HEIGHT_MIN_MM}
+            max={ROOM_LIMITS.HEIGHT_MAX_MM}
+            step={50}
+            onChange={(value) => handleResize({ height_mm: value }, 'altura')}
+          />
+        </section>
+
+        <div className="border-t border-slate-100 pt-3">
           <label className="mb-1 block text-xs font-medium text-slate-600">Nome do ambiente</label>
           <input
             value={scene.title}
@@ -476,31 +505,7 @@ export function RoomEditor({
         </section>
 
         <section className="space-y-2.5 border-t border-slate-100 pt-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Cômodo</h3>
-          <RangeField
-            label="Largura"
-            value={room.width_mm}
-            min={ROOM_LIMITS.WIDTH_MIN_MM}
-            max={ROOM_LIMITS.WIDTH_MAX_MM}
-            step={100}
-            onChange={(value) => handleResize({ width_mm: value }, 'largura')}
-          />
-          <RangeField
-            label="Profundidade"
-            value={room.depth_mm}
-            min={ROOM_LIMITS.DEPTH_MIN_MM}
-            max={ROOM_LIMITS.DEPTH_MAX_MM}
-            step={100}
-            onChange={(value) => handleResize({ depth_mm: value }, 'profundidade')}
-          />
-          <RangeField
-            label="Pé-direito"
-            value={room.height_mm}
-            min={ROOM_LIMITS.HEIGHT_MIN_MM}
-            max={ROOM_LIMITS.HEIGHT_MAX_MM}
-            step={50}
-            onChange={(value) => handleResize({ height_mm: value }, 'altura')}
-          />
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Parede e piso</h3>
           <div>
             <p className="mb-1 text-xs font-medium text-slate-600">Cor da parede</p>
             <Swatches
