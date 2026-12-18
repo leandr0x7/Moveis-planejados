@@ -12,6 +12,7 @@ import { generateProposalText } from '../lib/ai';
 import { describeFurnitureForAi } from '../lib/aiRender';
 import { computeAssembly3D } from '../lib/assembly3d';
 import { publishPresentation, setSharePortfolio } from '../lib/projectStorage';
+import type { describeModules } from '../lib/modules';
 import { buildReport } from '../lib/report';
 import type { BusinessInfo, ReportAudience } from '../lib/report';
 import { downloadReportPdf } from '../lib/reportPdf';
@@ -64,7 +65,7 @@ export interface ApresentacaoWorkspaceProps {
   terms: CommercialTerms;
   onChangeTerms: (terms: CommercialTerms) => void;
   /** Projeto com vários módulos: resumo do conjunto para a capa da proposta. */
-  moduleSummary: { typeName: string; label: string } | null;
+  moduleSummary: ReturnType<typeof describeModules> | null;
   /** Para mostrar as respostas do cliente ao link publicado. */
   projectId: string | null;
   /** Clientes cadastrados, para completar o nome e ligar o projeto ao cadastro. */
@@ -181,6 +182,7 @@ export function ApresentacaoWorkspace({
       terms: isDefaultTerms(terms) ? null : terms,
       furnitureTypeName: moduleSummary?.typeName,
       moduleLabel: moduleSummary?.label,
+      modules: moduleSummary?.modules,
     });
   }
 
@@ -237,13 +239,7 @@ export function ApresentacaoWorkspace({
           : 'Gerando PDF…',
       );
       const slides = await captureAll(scenes);
-      const first = slides[0];
-      downloadReportPdf({
-        report,
-        slides,
-        coverImageDataUrl: first ? first.imageDataUrl : null,
-        coverAspect: first ? first.heightPx / first.widthPx : undefined,
-      });
+      downloadReportPdf({ report, slides });
       setStatus(null);
     } catch (cause) {
       setStatus(null);

@@ -17,6 +17,7 @@ import type {
 import { getFurnitureType } from './furnitureTypes';
 import type { GridSpec } from './gridCabinet';
 import { formatDimensions } from './format';
+import type { ReportModule } from './report';
 
 export interface StoredModule {
   id: string;
@@ -63,20 +64,25 @@ export function flattenPieces(ordered: StoredModule[]): FurniturePiece[] {
 }
 
 /** Resumo para a capa da proposta: um módulo mostra o tipo e as medidas; vários, a lista. */
-export function describeModules(ordered: StoredModule[]): { typeName: string; label: string } {
+export function describeModules(ordered: StoredModule[]): { typeName: string; label: string; modules: ReportModule[] } {
+  const modules = ordered.map((entry) => ({
+    name: entry.name,
+    size: formatDimensions(entry.module.width_mm, entry.module.height_mm, entry.module.depth_mm),
+    pieceIds: entry.pieces.map((piece) => piece.id),
+  }));
   if (ordered.length <= 1) {
     const only = ordered[0];
-    if (!only) return { typeName: '', label: '' };
+    if (!only) return { typeName: '', label: '', modules };
     return {
       typeName: getFurnitureType(only.furnitureType).name,
-      label: formatDimensions(only.module.width_mm, only.module.height_mm, only.module.depth_mm),
+      label: modules[0].size,
+      modules,
     };
   }
   return {
     typeName: `Conjunto de ${ordered.length} módulos`,
-    label: ordered
-      .map((entry) => `${entry.name} ${formatDimensions(entry.module.width_mm, entry.module.height_mm, entry.module.depth_mm)}`)
-      .join(' · '),
+    label: modules.map((entry) => `${entry.name} ${entry.size}`).join(' · '),
+    modules,
   };
 }
 

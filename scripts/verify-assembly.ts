@@ -823,7 +823,27 @@ check('valor fora da tabela não vira plano nenhum', matchPlanFromCharge(12.34),
   check('projeto de 3 módulos soma as peças', flattenPieces(ordered).length, pieces.length * 3);
   check('com vários módulos o nome da peça leva o do módulo', flattenPieces(ordered)[0].name.startsWith('Armário A · '), true);
   check('módulo único não renomeia peças', flattenPieces([a])[0].name, pieces[0].name);
-  check('resumo do conjunto conta os módulos', describeModules(ordered).typeName, 'Conjunto de 3 módulos');
+  const summary = describeModules(ordered);
+  check('resumo do conjunto conta os módulos', summary.typeName, 'Conjunto de 3 módulos');
+  for (const showItemPrices of [true, false]) {
+    const grouped = buildReport({
+      ...reportParams,
+      pieces: flattenPieces(ordered),
+      furnitureTypeName: summary.typeName,
+      moduleLabel: summary.label,
+      modules: summary.modules,
+      showItemPrices,
+      audience: 'cliente',
+    });
+    const perModule = grouped.sections.filter((section) => section.id.startsWith('modulo-'));
+    check('proposta tem uma seção por módulo', perModule.map((section) => section.title), ['Armário A', 'Armário B', 'Armário C']);
+    check('nenhuma peça se perde ao agrupar', perModule.reduce((sum, section) => sum + section.rows.length, 0), pieces.length * 3);
+    check('a linha não repete o nome do módulo', perModule.some((s) => s.rows.some((row) => row.label.includes('Armário'))), false);
+    if (showItemPrices) {
+      const sum = grouped.sections.reduce((acc, section) => acc + (section.total ?? 0), 0);
+      check('os subtotais somam o total', Math.round(sum * 100) / 100, grouped.finalCost);
+    }
+  }
 }
 
 // Ferragens sugeridas e financeiro.

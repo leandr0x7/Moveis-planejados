@@ -47,6 +47,8 @@ export interface ReportSection {
   title: string;
   hint: string | null;
   rows: ReportRow[];
+  /** Título da coluna do meio; ausente = "Detalhe" (propostas antigas). */
+  detailLabel?: string;
   /** Total da seção, ou `null` quando a seção não fala de dinheiro. */
   total: number | null;
   showMoney: boolean;
@@ -128,6 +130,24 @@ const CLIENT_ROLE_ORDER: PieceRole[] = [
 
 export const DEFAULT_VALIDITY_DAYS = 15;
 
+export interface ReportModule {
+  name: string;
+  size: string;
+  pieceIds: string[];
+}
+
+/** Subtítulo da proposta. Num conjunto, as medidas de cada módulo vão no resumo: aqui não cabem. */
+export function reportSubtitle(report: ReportModel): string {
+  return /^Conjunto de \d+ módulos$/.test(report.furnitureTypeName)
+    ? report.furnitureTypeName
+    : `${report.furnitureTypeName} · ${report.moduleLabel}`;
+}
+
+/** Forma de pagamento, para aparecer junto do valor. */
+export function paymentLine(report: ReportModel): string | null {
+  return report.terms?.lines.find((line) => line.label === 'Forma de pagamento')?.value ?? null;
+}
+
 export interface BuildReportParams {
   audience: ReportAudience;
   projectName: string;
@@ -156,6 +176,8 @@ export interface BuildReportParams {
   /** Projeto com vários módulos: nome e medidas do conjunto, no lugar das de um móvel só. */
   furnitureTypeName?: string;
   moduleLabel?: string;
+  /** Os módulos, quando há mais de um: cada um vira uma seção da proposta. */
+  modules?: ReportModule[];
   /** Injetável para o relatório ser reproduzível nos testes. */
   generatedAt?: string;
 }
@@ -190,25 +212,18 @@ function sortedForClient(pieces: FurniturePiece[]): FurniturePiece[] {
   });
 }
 
-function mainMaterialName(pieces: FurniturePiece[], materials: Material[]): string {
-  const byId = new Map(materials.map((material) => [material.id, material]));
+/** O material que ocupa mais área nas peças. */
+function mainMaterial(pieces: FurniturePiece[], materials: Material[]): Material | undefined {
   const areaByMaterial = new Map<string, number>();
-
   for (const piece of pieces) {
     const area = piece.width_mm * piece.height_mm * Math.max(piece.quantity, 0);
     areaByMaterial.set(piece.material_id, (areaByMaterial.get(piece.material_id) ?? 0) + area);
   }
+  const bestId = [...areaByMaterial].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return materials.find((material) => material.id === bestId);
+}
 
-  let bestId: string | null = null;
-  let bestArea = -1;
-  for (const [materialId, area] of areaByMaterial) {
-    if (area > bestArea) {
-      bestArea = area;
-      bestId = materialId;
-    }
-  }
-
-  const material = bestId ? byId.get(bestId) : undefined;
+function materialLabel(material: Material | undefined): string {
   if (!material) return 'Material não definido';
   // Muitos nomes já trazem a espessura ("MDF Branco 18mm"): não repete.
   return material.name.includes(`${material.thickness_mm}mm`)
@@ -220,6 +235,7 @@ function buildInternalSections(
   budget: BudgetResult,
   pieces: FurniturePiece[],
   materials: Material[],
+  modules: ReportModule[],
 ): ReportSection[] {
   const materialById = new Map(materials.map((material) => [material.id, material]));
 
@@ -257,7 +273,11 @@ function buildInternalSections(
       title: 'Lista de corte',
       hint: 'Medidas finais de cada peça, já com os descontos de encaixe.',
       showMoney: false,
-      rows: sortedForClient(pieces).map((piece) => {
+      // Um móvel de cada vez: é assim que a oficina separa as peças.
+      rows: (modules.length > 1
+        ? modules.flatMap((module) => sortedForClient(pieces.filter((piece) => module.pieceIds.includes(piece.id))))
+        : sortedForClient(pieces)
+      ).map((piece) => {
         const material = materialById.get(piece.material_id);
         return {
           label: piece.name,
@@ -272,155 +292,78 @@ function buildInternalSections(
   ];
 }
 
-function priced(lines: QuoteLine[]): ReportRow[] {
-  return lines.map((line) => ({
-    label: line.label,
-    detail: line.detail,
-    quantity: `${line.quantity}`,
-    unitValue: line.unitPrice,
-    totalValue: line.total,
-  }));
+interface ClientSectionsParams {
+  lines: QuoteLine[];
+  pieces: FurniturePiece[];
+  materials: Material[];
+  modules: ReportModule[];
+  /** Desligado, nenhuma linha leva valor: o cliente vê só o total. */
+  showPrices: boolean;
 }
 
-function sumOf(lines: QuoteLine[]): number {
-  return lines.reduce((sum, line) => sum + line.total, 0);
-}
+/**
+ * Seções do cliente: uma por módulo (ou uma só, "Peças do seu móvel"), depois
+ * ferragens e serviços. Material e nome do módulo ficam no título da seção; a
+ * linha só traz o que muda de uma peça para a outra.
+ */
+function buildClientSections({ lines, pieces, materials, modules, showPrices }: ClientSectionsParams): ReportSection[] {
+  const lineById = new Map(lines.filter((line) => line.kind === 'peca').map((line) => [line.id, line]));
 
-/** Seções do cliente COM o valor de cada item (versão detalhada). */
-function buildPricedClientSections(
-  quoteLines: QuoteLine[],
-  pieces: FurniturePiece[],
-  materials: Material[],
-): ReportSection[] {
-  const materialById = new Map(materials.map((material) => [material.id, material]));
-  const pieceById = new Map(pieces.map((piece) => [piece.id, piece]));
-  const pieceLines = quoteLines.filter((line) => line.kind === 'peca');
-  const hardwareLines = quoteLines.filter((line) => line.kind === 'ferragem');
-  const extraLines = quoteLines.filter((line) => line.kind === 'extra');
-
-  const sortedPieceLines = [...pieceLines].sort((a, b) => {
-    const pieceA = pieceById.get(a.id);
-    const pieceB = pieceById.get(b.id);
-    const orderA = pieceA ? CLIENT_ROLE_ORDER.indexOf(pieceA.role) : 99;
-    const orderB = pieceB ? CLIENT_ROLE_ORDER.indexOf(pieceB.role) : 99;
-    if (orderA !== orderB) return orderA - orderB;
-    return a.label.localeCompare(b.label, 'pt-BR');
+  const section = (
+    id: string,
+    title: string,
+    hint: string | null,
+    rows: { line: QuoteLine; label: string; detail: string }[],
+    detailLabel?: string,
+  ): ReportSection => ({
+    id,
+    title,
+    hint,
+    detailLabel,
+    showMoney: showPrices,
+    rows: rows.map(({ line, label, detail }) => ({
+      label,
+      detail,
+      quantity: `${line.quantity}`,
+      unitValue: showPrices ? line.unitPrice : null,
+      totalValue: showPrices ? line.total : null,
+    })),
+    total: showPrices ? rows.reduce((sum, { line }) => sum + line.total, 0) : null,
   });
 
-  const sections: ReportSection[] = [
-    {
-      id: 'composicao',
-      title: 'Peças do seu móvel',
-      hint: 'Todas as peças são cortadas sob medida para o seu ambiente.',
-      showMoney: true,
-      rows: sortedPieceLines.map((line) => {
-        const piece = pieceById.get(line.id);
-        const material = piece ? materialById.get(piece.material_id) : undefined;
-        const kind = piece ? ROLE_LABELS[piece.role] : '';
-        return {
-          label: line.label,
-          detail: [kind, material?.name, line.detail].filter(Boolean).join(' · '),
-          quantity: `${line.quantity}`,
-          unitValue: line.unitPrice,
-          totalValue: line.total,
-        };
-      }),
-      total: sumOf(pieceLines),
-    },
-  ];
-
-  if (hardwareLines.length > 0) {
-    sections.push({
-      id: 'ferragens-inclusas',
-      title: 'Ferragens e acessórios',
-      hint: null,
-      showMoney: true,
-      rows: priced(hardwareLines),
-      total: sumOf(hardwareLines),
+  const pieceSection = (id: string, title: string, size: string | null, own: FurniturePiece[], prefix: string) => {
+    const main = mainMaterial(own, materials);
+    const rows = sortedForClient(own).flatMap((piece) => {
+      const line = lineById.get(piece.id);
+      if (!line) return [];
+      const label = piece.name.startsWith(prefix) ? piece.name.slice(prefix.length) : piece.name;
+      const material = piece.material_id === main?.id ? null : materials.find((entry) => entry.id === piece.material_id);
+      return [{ line, label, detail: [line.detail, material?.name].filter(Boolean).join(' · ') }];
     });
-  }
+    return section(id, title, [size, materialLabel(main)].filter(Boolean).join(' · '), rows, 'Medidas');
+  };
 
-  if (extraLines.length > 0) {
-    sections.push({
-      id: 'servicos',
-      title: 'Serviços',
-      hint: null,
-      showMoney: true,
-      rows: priced(extraLines),
-      total: sumOf(extraLines),
-    });
-  }
+  const sections =
+    modules.length > 1
+      ? modules.map((module, index) =>
+          pieceSection(
+            `modulo-${index + 1}`,
+            module.name,
+            module.size,
+            pieces.filter((piece) => module.pieceIds.includes(piece.id)),
+            `${module.name} · `,
+          ),
+        )
+      : [pieceSection('composicao', 'Peças do seu móvel', null, pieces, '')];
 
-  return sections;
-}
+  const others = (kind: QuoteLine['kind']) =>
+    lines.filter((line) => line.kind === kind).map((line) => ({ line, label: line.label, detail: showPrices ? line.detail : 'incluso no valor' }));
+  const hardware = others('ferragem');
+  const services = others('extra');
+  if (hardware.length > 0) sections.push(section('ferragens-inclusas', 'Ferragens e acessórios', null, hardware));
+  if (services.length > 0) sections.push(section('servicos', 'Serviços', null, services));
 
-function buildClientSections(
-  pieces: FurniturePiece[],
-  materials: Material[],
-  hardwareSelections: HardwareSelection[],
-  hardwareCatalog: Hardware[],
-  extraLines: QuoteLine[],
-): ReportSection[] {
-  const materialById = new Map(materials.map((material) => [material.id, material]));
-  const hardwareById = new Map(hardwareCatalog.map((hardware) => [hardware.id, hardware]));
-
-  const sections: ReportSection[] = [
-    {
-      id: 'composicao',
-      title: 'O que compõe o seu móvel',
-      hint: 'Todas as peças são cortadas sob medida para o seu ambiente.',
-      showMoney: false,
-      rows: sortedForClient(pieces).map((piece) => {
-        const material = materialById.get(piece.material_id);
-        return {
-          label: piece.name,
-          detail: `${ROLE_LABELS[piece.role]}${material ? ` · ${material.name}` : ''}`,
-          quantity: `${piece.quantity} × ${formatDimensions(piece.width_mm, piece.height_mm)}`,
-          unitValue: null,
-          totalValue: null,
-        };
-      }),
-      total: null,
-    },
-    {
-      id: 'ferragens-inclusas',
-      title: 'Ferragens e acessórios inclusos',
-      hint: hardwareSelections.length === 0 ? 'Nenhuma ferragem incluída neste orçamento.' : null,
-      showMoney: false,
-      rows: hardwareSelections.map((selection) => {
-        const hardware = hardwareById.get(selection.hardware_id);
-        return {
-          label: hardware?.name ?? 'Ferragem',
-          detail: 'incluída no valor',
-          quantity: `${selection.quantity} ${hardware?.unit_type ?? 'pç'}`,
-          unitValue: null,
-          totalValue: null,
-        };
-      }),
-      total: null,
-    },
-  ];
-
-  // Sem o detalhe por peça, os serviços continuam visíveis: o total do cliente
-  // os inclui, e um valor que ele não consegue explicar gera desconfiança.
-  if (extraLines.length > 0) {
-    sections.push({
-      id: 'servicos',
-      title: 'Serviços inclusos',
-      hint: null,
-      showMoney: false,
-      rows: extraLines.map((line) => ({
-        label: line.label,
-        detail: 'incluído no valor',
-        quantity: '1',
-        unitValue: null,
-        totalValue: null,
-      })),
-      total: null,
-    });
-  }
-
-  return sections;
+  return sections.filter((entry) => entry.rows.length > 0);
 }
 
 /**
@@ -457,10 +400,14 @@ export function buildReport(params: BuildReportParams): ReportModel {
     extras,
   });
   const budget = quote.budget;
-  const extraLines = quote.lines.filter((line) => line.kind === 'extra');
+  const modules = params.modules ?? [];
   const generatedAt = params.generatedAt ?? budget.generatedAt;
   const typeName = params.furnitureTypeName ?? getFurnitureType(furnitureType).name;
   const moduleLabel = params.moduleLabel ?? formatDimensions(module.width_mm, module.height_mm, module.depth_mm);
+  const sizeHighlights: ReportHighlight[] =
+    modules.length > 1
+      ? modules.map((entry) => ({ label: entry.name, value: entry.size }))
+      : [{ label: 'Medidas (L × A × P)', value: moduleLabel }];
   const totalSheets = budget.materialsBreakdown.reduce((sum, line) => sum + line.sheetsNeeded, 0);
 
   if (audience === 'cliente') {
@@ -474,18 +421,17 @@ export function buildReport(params: BuildReportParams): ReportModel {
       validUntil: addDays(generatedAt, validityDays),
       highlights: [
         { label: 'Móvel', value: typeName },
-        { label: 'Medidas (L × A × P)', value: moduleLabel },
-        { label: 'Material', value: mainMaterialName(pieces, materials) },
+        ...sizeHighlights,
+        { label: 'Material', value: materialLabel(mainMaterial(pieces, materials)) },
         { label: 'Composição', value: describeComposition(pieces) || 'A definir' },
       ],
-      sections: showItemPrices
-        ? buildPricedClientSections(quote.lines, pieces, materials)
-        : buildClientSections(pieces, materials, hardwareSelections, hardwareCatalog, extraLines),
+      sections: buildClientSections({ lines: quote.lines, pieces, materials, modules, showPrices: showItemPrices }),
       finalCost: quote.total,
       finalCostLabel: 'Investimento total',
       internalTotals: null,
       notes: [
-        `Proposta válida por ${validityDays} dias.`,
+        // Com condições comerciais, a validade já está lá.
+        ...(terms ? [] : [`Proposta válida por ${validityDays} dias.`]),
         'Valor inclui material, ferragens, corte sob medida e montagem do móvel.',
         'As imagens são simulações do móvel no seu ambiente; pode haver pequena variação de tonalidade do material.',
       ],
@@ -506,12 +452,12 @@ export function buildReport(params: BuildReportParams): ReportModel {
     validUntil: null,
     highlights: [
       { label: 'Móvel', value: typeName },
-      { label: 'Medidas (L × A × P)', value: moduleLabel },
+      ...sizeHighlights,
       { label: 'Peças', value: `${budget.totalPieceCount}` },
       { label: 'Chapas', value: `${totalSheets}` },
       { label: 'Área total', value: formatArea(budget.totalAreaM2) },
     ],
-    sections: buildInternalSections(budget, pieces, materials),
+    sections: buildInternalSections(budget, pieces, materials, modules),
     finalCost: quote.total,
     finalCostLabel: 'Preço final cobrado',
     internalTotals: {

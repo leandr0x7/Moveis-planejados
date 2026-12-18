@@ -1,5 +1,6 @@
 /**
- * PDF da apresentação: capa, um slide por ambiente e o relatório.
+ * PDF da apresentação: resumo com a imagem principal, os demais ambientes e o
+ * orçamento detalhado.
  *
  * Gerado inteiramente no navegador — não existe servidor para isso, e não faz
  * falta: o marceneiro clica, baixa e manda no WhatsApp.
@@ -10,7 +11,8 @@
  */
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import type { ReportModel } from './report';
+import { paymentLine, reportSubtitle } from './report';
+import type { ReportModel, ReportSection } from './report';
 import { formatCurrency, formatDate } from './format';
 
 export interface PdfSlide {
@@ -23,378 +25,389 @@ export interface PdfSlide {
 
 export interface ReportPdfParams {
   report: ReportModel;
+  /** A primeira imagem abre o documento; as outras vão para "Ambientes". */
   slides?: PdfSlide[];
-  /** Imagem de capa (normalmente o móvel em 3D ou o primeiro ambiente). */
-  coverImageDataUrl?: string | null;
-  coverAspect?: number;
 }
+
+type Color = [number, number, number];
 
 const PAGE_WIDTH_MM = 210;
 const PAGE_HEIGHT_MM = 297;
 const MARGIN_MM = 14;
+const RIGHT_MM = PAGE_WIDTH_MM - MARGIN_MM;
 const CONTENT_WIDTH_MM = PAGE_WIDTH_MM - MARGIN_MM * 2;
+const TOP_MM = 20;
+/** Abaixo daqui é o rodapé. */
+const BOTTOM_MM = PAGE_HEIGHT_MM - 18;
 
-const SLATE_900: [number, number, number] = [15, 23, 42];
-const SLATE_500: [number, number, number] = [100, 116, 139];
-const SLATE_200: [number, number, number] = [226, 232, 240];
+const SLATE_900: Color = [15, 23, 42];
+const SLATE_500: Color = [100, 116, 139];
+const SLATE_300: Color = [203, 213, 225];
+const SLATE_200: Color = [226, 232, 240];
+const SLATE_100: Color = [241, 245, 249];
 
 type DocWithTable = jsPDF & { lastAutoTable?: { finalY: number } };
 
 function tableEndY(doc: jsPDF, fallback: number): number {
-  const finalY = (doc as DocWithTable).lastAutoTable?.finalY;
-  return typeof finalY === 'number' ? finalY : fallback;
+  return (doc as DocWithTable).lastAutoTable?.finalY ?? fallback;
 }
 
-/** Encaixa uma imagem numa caixa preservando a proporção. */
-function fitImage(
-  widthPx: number,
-  heightPx: number,
-  maxWidthMm: number,
-  maxHeightMm: number,
-): { width: number; height: number } {
-  const safeWidth = widthPx > 0 ? widthPx : 1;
-  const safeHeight = heightPx > 0 ? heightPx : 1;
-  const scale = Math.min(maxWidthMm / safeWidth, maxHeightMm / safeHeight);
-  return { width: safeWidth * scale, height: safeHeight * scale };
+/** Troca a fonte e quebra o texto: a quebra depende da fonte ativa. */
+function setText(doc: jsPDF, size: number, color: Color, style: 'normal' | 'bold' = 'normal') {
+  doc.setFont('helvetica', style);
+  doc.setFontSize(size);
+  doc.setTextColor(...color);
 }
 
-function drawFooter(doc: jsPDF, report: ReportModel, pageLabel: string) {
-  doc.setFontSize(8);
-  doc.setTextColor(...SLATE_500);
-  doc.text(report.projectName, MARGIN_MM, PAGE_HEIGHT_MM - 8);
-  doc.text(pageLabel, PAGE_WIDTH_MM - MARGIN_MM, PAGE_HEIGHT_MM - 8, { align: 'right' });
-  if (report.watermark) {
-    doc.text('Orçamento gerado com Móveis Planejados', PAGE_WIDTH_MM / 2, PAGE_HEIGHT_MM - 8, { align: 'center' });
-  }
+function wrap(doc: jsPDF, text: string, width: number): string[] {
+  return doc.splitTextToSize(text, width) as string[];
 }
 
-/** Condições comerciais + aceite. Devolve a nova posição vertical. */
-function drawTerms(doc: jsPDF, terms: NonNullable<ReportModel['terms']>, startY: number): number {
-  let y = startY;
-  const room = (needed: number) => {
-    if (y + needed > PAGE_HEIGHT_MM - 20) {
-      doc.addPage();
-      y = MARGIN_MM + 8;
-    }
-  };
-
-  room(40);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(...SLATE_900);
-  doc.text('Condições', MARGIN_MM, y);
-  y += 6;
-
-  doc.setFontSize(9);
-  for (const line of terms.lines) {
-    room(8);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...SLATE_500);
-    doc.text(line.label, MARGIN_MM, y);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(...SLATE_900);
-    const wrapped = doc.splitTextToSize(line.value, CONTENT_WIDTH_MM - 52) as string[];
-    doc.text(wrapped, MARGIN_MM + 52, y);
-    y += Math.max(wrapped.length, 1) * 4.6 + 1;
-  }
-
-  for (const [title, items] of [
-    ['Incluso no valor', terms.inclusions],
-    ['Não incluso', terms.exclusions],
-  ] as const) {
-    if (items.length === 0) continue;
-    room(14);
-    y += 2;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(...SLATE_900);
-    doc.text(title, MARGIN_MM, y);
-    y += 5;
-    doc.setFont('helvetica', 'normal');
-    for (const item of items) {
-      room(6);
-      const wrapped = doc.splitTextToSize(`• ${item}`, CONTENT_WIDTH_MM) as string[];
-      doc.text(wrapped, MARGIN_MM, y);
-      y += wrapped.length * 4.4;
-    }
-  }
-
-  if (terms.acceptance) {
-    room(34);
-    y += 8;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(...SLATE_900);
-    doc.text('Aceite do cliente', MARGIN_MM, y);
-    y += 14;
-    doc.setDrawColor(...SLATE_500);
-    doc.line(MARGIN_MM, y, MARGIN_MM + 100, y);
-    doc.line(MARGIN_MM + 112, y, MARGIN_MM + 160, y);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(...SLATE_500);
-    doc.text('Assinatura', MARGIN_MM, y + 4);
-    doc.text('Data', MARGIN_MM + 112, y + 4);
-    y += 10;
-  }
-
-  return y + 4;
+/** Pula de página se o bloco não couber inteiro no que resta desta. */
+function ensureRoom(doc: jsPDF, y: number, needed: number): number {
+  if (y + needed <= BOTTOM_MM) return y;
+  doc.addPage();
+  return TOP_MM;
 }
 
-function drawCover(doc: jsPDF, params: ReportPdfParams) {
-  const { report } = params;
+/** Encaixa uma imagem na largura do texto, centralizada. Devolve a altura usada. */
+function drawImage(doc: jsPDF, slide: PdfSlide, y: number, maxHeight: number): number {
+  const ratio = (slide.heightPx > 0 ? slide.heightPx : 1) / (slide.widthPx > 0 ? slide.widthPx : 1);
+  const width = Math.min(CONTENT_WIDTH_MM, maxHeight / ratio);
+  doc.addImage(slide.imageDataUrl, 'JPEG', MARGIN_MM + (CONTENT_WIDTH_MM - width) / 2, y, width, width * ratio);
+  return width * ratio;
+}
+
+/** Tabela "rótulo → valor" com linhas finas. */
+function drawKeyValues(doc: jsPDF, y: number, rows: [string, string][]): number {
+  autoTable(doc, {
+    startY: y,
+    margin: { left: MARGIN_MM, right: MARGIN_MM, top: TOP_MM, bottom: PAGE_HEIGHT_MM - BOTTOM_MM },
+    theme: 'plain',
+    rowPageBreak: 'avoid',
+    styles: {
+      fontSize: 9,
+      textColor: SLATE_900,
+      cellPadding: { top: 1.7, bottom: 1.7, left: 0, right: 2 },
+      lineColor: SLATE_200,
+      lineWidth: { bottom: 0.15 },
+    },
+    columnStyles: { 0: { textColor: SLATE_500, cellWidth: 66 }, 1: { fontStyle: 'bold' } },
+    body: rows,
+  });
+  return tableEndY(doc, y);
+}
+
+function drawHeading(doc: jsPDF, text: string, y: number): number {
+  setText(doc, 13, SLATE_900, 'bold');
+  doc.text(text, MARGIN_MM, y);
+  return y + 7;
+}
+
+/** Caixa do valor final, com a forma de pagamento embaixo. */
+function drawTotal(doc: jsPDF, report: ReportModel, y: number): number {
+  const payment = paymentLine(report);
+  setText(doc, 8.5, SLATE_500);
+  const lines = payment ? wrap(doc, payment, CONTENT_WIDTH_MM - 12) : [];
+  const height = 17 + (lines.length > 0 ? lines.length * 4 + 1 : 0);
+  const top = ensureRoom(doc, y, height);
+
+  doc.setFillColor(...SLATE_100);
+  doc.roundedRect(MARGIN_MM, top, CONTENT_WIDTH_MM, height, 2, 2, 'F');
+  if (lines.length > 0) doc.text(lines, MARGIN_MM + 6, top + 18);
+  setText(doc, 11, SLATE_900, 'bold');
+  doc.text(report.finalCostLabel, MARGIN_MM + 6, top + 10.5);
+  doc.setFontSize(17);
+  doc.text(formatCurrency(report.finalCost), RIGHT_MM - 6, top + 11, { align: 'right' });
+  return top + height;
+}
+
+// ---------------------------------------------------------------------------
+// Página 1: quem, o quê e quanto
+// ---------------------------------------------------------------------------
+
+/** Devolve onde o orçamento pode continuar, ou `null` se ele deve abrir página nova. */
+function drawCover(doc: jsPDF, report: ReportModel, cover: PdfSlide | undefined): number | null {
+  const isClient = report.audience === 'cliente';
+  const business = report.business;
+
+  setText(doc, 20, SLATE_900, 'bold');
+  const title = wrap(doc, report.projectName, CONTENT_WIDTH_MM).slice(0, 2);
+  setText(doc, 10.5, SLATE_900);
+  const subtitle = wrap(doc, reportSubtitle(report), CONTENT_WIDTH_MM).slice(0, 2);
+  const bandHeight = 26 + title.length * 8 + subtitle.length * 5;
 
   doc.setFillColor(...SLATE_900);
-  doc.rect(0, 0, PAGE_WIDTH_MM, 52, 'F');
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(22);
-  doc.setFont('helvetica', 'bold');
-  doc.text(report.projectName, MARGIN_MM, 26, { maxWidth: CONTENT_WIDTH_MM });
-
-  doc.setFontSize(11);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`${report.furnitureTypeName} · ${report.moduleLabel}`, MARGIN_MM, 36);
-
-  doc.setFontSize(9);
-  const business = report.business;
-  const headline =
-    report.audience === 'cliente'
-      ? business?.name
-        ? `Proposta · ${business.name}`
-        : 'Proposta de móvel planejado'
-      : 'Relatório interno de produção';
-  doc.text(headline, MARGIN_MM, 44);
-  if (report.audience === 'cliente' && business && (business.phone || business.city)) {
-    doc.text([business.phone, business.city].filter(Boolean).join(' · '), PAGE_WIDTH_MM - MARGIN_MM, 44, {
-      align: 'right',
-    });
-  }
-
-  let cursorY = 64;
-
-  doc.setTextColor(...SLATE_900);
-  doc.setFontSize(10);
-  if (report.clientName) {
-    doc.text(`Cliente: ${report.clientName}`, MARGIN_MM, cursorY);
-    cursorY += 6;
-  }
-  doc.setTextColor(...SLATE_500);
-  doc.text(`Emitido em ${formatDate(report.generatedAt)}`, MARGIN_MM, cursorY);
-  cursorY += 6;
-  if (report.validUntil) {
-    doc.text(`Válido até ${formatDate(report.validUntil)}`, MARGIN_MM, cursorY);
-    cursorY += 6;
-  }
-
-  if (report.intro && report.audience === 'cliente') {
-    doc.setFontSize(9);
-    const lines = doc.splitTextToSize(report.intro, CONTENT_WIDTH_MM) as string[];
-    const visible = lines.slice(0, 7);
-    doc.text(visible, MARGIN_MM, cursorY + 2);
-    cursorY += visible.length * 4.2 + 4;
-  }
-
-  const cover = params.coverImageDataUrl;
-  if (cover) {
-    const aspect = params.coverAspect && params.coverAspect > 0 ? params.coverAspect : 0.66;
-    const { width, height } = fitImage(
-      1000,
-      1000 * aspect,
-      CONTENT_WIDTH_MM,
-      PAGE_HEIGHT_MM - cursorY - 42,
-    );
-    doc.addImage(cover, 'JPEG', MARGIN_MM + (CONTENT_WIDTH_MM - width) / 2, cursorY + 4, width, height);
-    cursorY += height + 12;
-  }
-
-  doc.setDrawColor(...SLATE_200);
-  doc.line(MARGIN_MM, PAGE_HEIGHT_MM - 30, PAGE_WIDTH_MM - MARGIN_MM, PAGE_HEIGHT_MM - 30);
-  doc.setFontSize(13);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...SLATE_900);
-  doc.text(report.finalCostLabel, MARGIN_MM, PAGE_HEIGHT_MM - 20);
-  doc.text(formatCurrency(report.finalCost), PAGE_WIDTH_MM - MARGIN_MM, PAGE_HEIGHT_MM - 20, {
-    align: 'right',
-  });
-
-  drawFooter(doc, report, 'Capa');
-}
-
-function drawSlide(doc: jsPDF, report: ReportModel, slide: PdfSlide, index: number, total: number) {
-  doc.addPage();
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.setTextColor(...SLATE_900);
-  doc.text(slide.title, MARGIN_MM, MARGIN_MM + 6, { maxWidth: CONTENT_WIDTH_MM });
-
-  const { width, height } = fitImage(
-    slide.widthPx,
-    slide.heightPx,
-    CONTENT_WIDTH_MM,
-    PAGE_HEIGHT_MM - MARGIN_MM * 2 - 40,
-  );
-  doc.addImage(
-    slide.imageDataUrl,
-    'JPEG',
-    MARGIN_MM + (CONTENT_WIDTH_MM - width) / 2,
-    MARGIN_MM + 12,
-    width,
-    height,
-  );
-
-  if (slide.note.trim() !== '') {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
-    doc.setTextColor(...SLATE_500);
-    doc.text(slide.note, MARGIN_MM, MARGIN_MM + 20 + height, { maxWidth: CONTENT_WIDTH_MM });
-  }
-
-  drawFooter(doc, report, `Ambiente ${index + 1} de ${total}`);
-}
-
-function drawReport(doc: jsPDF, report: ReportModel) {
-  doc.addPage();
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.setTextColor(...SLATE_900);
+  doc.rect(0, 0, PAGE_WIDTH_MM, bandHeight, 'F');
+  setText(doc, 9, SLATE_300);
   doc.text(
-    report.audience === 'cliente' ? 'Detalhamento do orçamento' : 'Relatório de produção',
+    isClient ? (business?.name ? `Proposta · ${business.name}` : 'Proposta de móvel planejado') : 'Relatório interno de produção',
     MARGIN_MM,
-    MARGIN_MM + 6,
+    14,
   );
+  const contact = isClient ? [business?.phone, business?.city].filter(Boolean).join(' · ') : '';
+  if (contact) doc.text(contact, RIGHT_MM, 14, { align: 'right' });
+  setText(doc, 20, [255, 255, 255], 'bold');
+  doc.text(title, MARGIN_MM, 25);
+  setText(doc, 10.5, SLATE_300);
+  doc.text(subtitle, MARGIN_MM, 24 + title.length * 8);
+
+  // Cliente e datas, lado a lado.
+  let y = bandHeight + 9;
+  const facts = [
+    ['Cliente', report.clientName],
+    ['Emitido em', formatDate(report.generatedAt)],
+    ['Válido até', report.validUntil ? formatDate(report.validUntil) : null],
+  ].filter((fact): fact is [string, string] => Boolean(fact[1]));
+  const column = CONTENT_WIDTH_MM / 3;
+  let factLines = 1;
+  facts.forEach(([label, value], index) => {
+    const x = MARGIN_MM + index * column;
+    setText(doc, 8, SLATE_500);
+    doc.text(label, x, y);
+    setText(doc, 10, SLATE_900, 'bold');
+    const lines = wrap(doc, value, column - 4).slice(0, 2);
+    factLines = Math.max(factLines, lines.length);
+    doc.text(lines, x, y + 5);
+  });
+  y += 7 + factLines * 4.5;
+
+  setText(doc, 9.5, SLATE_900);
+  const intro = isClient && report.intro ? wrap(doc, report.intro, CONTENT_WIDTH_MM) : [];
+
+  if (cover) {
+    // A imagem cede espaço para o texto e o valor ficarem nesta mesma página.
+    const rest = intro.length * 4.6 + report.highlights.length * 7.5 + 62;
+    y += drawImage(doc, cover, y, Math.min(Math.max(BOTTOM_MM - y - rest, 70), 118)) + 5;
+    setText(doc, 8.5, SLATE_500);
+    const caption = wrap(doc, [cover.title, cover.note.trim()].filter(Boolean).join(' — '), CONTENT_WIDTH_MM);
+    doc.text(caption, MARGIN_MM, y);
+    y += caption.length * 4 + 4;
+  }
+
+  if (intro.length > 0) {
+    y += 1;
+    for (const line of intro) {
+      y = ensureRoom(doc, y, 5);
+      setText(doc, 9.5, SLATE_900);
+      doc.text(line, MARGIN_MM, y);
+      y += 4.6;
+    }
+    y += 3;
+  }
+
+  y = drawHeading(doc, 'Resumo', ensureRoom(doc, y + 4, 30)) - 3;
+  y = drawKeyValues(doc, y, report.highlights.map((item) => [item.label, item.value]));
+  // Sem imagem o orçamento segue nesta mesma página, e o valor aparece uma vez só.
+  if (!cover) return y + 14;
+  drawTotal(doc, report, y + 6);
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Ambientes: dois por página
+// ---------------------------------------------------------------------------
+
+function drawSlides(doc: jsPDF, slides: PdfSlide[]) {
+  if (slides.length === 0) return;
+  const maxHeight = 98;
+  doc.addPage();
+  let y = drawHeading(doc, slides.length === 1 ? 'Ambiente' : 'Ambientes', TOP_MM);
+
+  for (const slide of slides) {
+    setText(doc, 9, SLATE_500);
+    const note = slide.note.trim() ? wrap(doc, slide.note.trim(), CONTENT_WIDTH_MM) : [];
+    const ratio = slide.widthPx > 0 ? slide.heightPx / slide.widthPx : 1;
+    y = ensureRoom(doc, y, 4 + Math.min(CONTENT_WIDTH_MM * ratio, maxHeight) + note.length * 4.2 + 5);
+    setText(doc, 10, SLATE_900, 'bold');
+    doc.text(slide.title, MARGIN_MM, y, { maxWidth: CONTENT_WIDTH_MM });
+    y += 3;
+    y += drawImage(doc, slide, y, maxHeight) + 5;
+    if (note.length > 0) {
+      setText(doc, 9, SLATE_500);
+      doc.text(note, MARGIN_MM, y);
+      y += note.length * 4.2;
+    }
+    y += 5;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Orçamento detalhado
+// ---------------------------------------------------------------------------
+
+function drawSection(doc: jsPDF, section: ReportSection, startY: number, showSubtotal: boolean): number {
+  // Título nunca fica sozinho no pé da página: leva pelo menos duas linhas junto.
+  let y = ensureRoom(doc, startY, 36);
+  setText(doc, 11, SLATE_900, 'bold');
+  doc.text(section.title, MARGIN_MM, y, { maxWidth: CONTENT_WIDTH_MM });
+  if (section.hint) {
+    setText(doc, 8.5, SLATE_500);
+    const hint = wrap(doc, section.hint, CONTENT_WIDTH_MM);
+    doc.text(hint, MARGIN_MM, y + 4.8);
+    y += hint.length * 4;
+  }
+  y += 3.5;
+
+  const right = { halign: 'right' as const };
+  const detailLabel = section.detailLabel ?? 'Detalhe';
+  const money = (value: number | null) => (value === null ? '—' : formatCurrency(value));
+  const rows = section.rows.length > 0 ? section.rows : [{ label: '—', detail: '', quantity: '', unitValue: null, totalValue: null }];
 
   autoTable(doc, {
-    startY: MARGIN_MM + 12,
-    margin: { left: MARGIN_MM, right: MARGIN_MM },
+    startY: y,
+    margin: { left: MARGIN_MM, right: MARGIN_MM, top: TOP_MM, bottom: PAGE_HEIGHT_MM - BOTTOM_MM },
     theme: 'plain',
-    styles: { fontSize: 9, cellPadding: 1.5 },
-    columnStyles: { 0: { textColor: SLATE_500, cellWidth: 55 }, 1: { fontStyle: 'bold' } },
-    body: report.highlights.map((highlight) => [highlight.label, highlight.value]),
-  });
-
-  let cursorY = tableEndY(doc, MARGIN_MM + 40) + 8;
-
-  for (const section of report.sections) {
-    const head = section.showMoney
-      ? [['Item', 'Detalhe', 'Qtd.', 'Unitário', 'Total']]
-      : [['Item', 'Detalhe', 'Quantidade e medidas']];
-
-    const body = section.rows.map((row) =>
+    rowPageBreak: 'avoid',
+    showFoot: 'lastPage',
+    styles: {
+      fontSize: 8.5,
+      textColor: SLATE_900,
+      cellPadding: { top: 1.5, bottom: 1.5, left: 2, right: 2 },
+      lineColor: SLATE_200,
+      lineWidth: { bottom: 0.15 },
+    },
+    headStyles: { fillColor: SLATE_100, textColor: SLATE_500, fontSize: 8 },
+    footStyles: { lineWidth: 0, fontStyle: 'bold' },
+    // As larguras são fixas para as colunas de todas as seções ficarem alinhadas.
+    columnStyles: section.showMoney
+      ? {
+          0: { cellWidth: 64 },
+          1: { cellWidth: 44, textColor: SLATE_500 },
+          2: { cellWidth: 20, ...right },
+          3: { cellWidth: 27, ...right },
+          4: { cellWidth: 27, fontStyle: 'bold', ...right },
+        }
+      : { 0: { cellWidth: 70 }, 1: { cellWidth: 62, textColor: SLATE_500 }, 2: { cellWidth: 50, ...right } },
+    head: [
       section.showMoney
         ? [
-            row.label,
-            row.detail,
-            row.quantity,
-            row.unitValue === null ? '—' : formatCurrency(row.unitValue),
-            row.totalValue === null ? '—' : formatCurrency(row.totalValue),
+            'Item',
+            detailLabel,
+            { content: 'Qtd.', styles: right },
+            { content: 'Unitário', styles: right },
+            { content: 'Total', styles: right },
           ]
+        : ['Item', detailLabel, { content: 'Quantidade', styles: right }],
+    ],
+    body: rows.map((row) =>
+      section.showMoney
+        ? [row.label, row.detail, row.quantity, money(row.unitValue), money(row.totalValue)]
         : [row.label, row.detail, row.quantity],
-    );
-
-    if (body.length === 0) {
-      body.push(section.showMoney ? ['—', '', '', '', ''] : ['—', '', '']);
-    }
-
-    autoTable(doc, {
-      startY: cursorY,
-      margin: { left: MARGIN_MM, right: MARGIN_MM },
-      head,
-      body,
-      headStyles: { fillColor: SLATE_900, textColor: 255, fontSize: 9 },
-      styles: { fontSize: 9, cellPadding: 2 },
-      alternateRowStyles: { fillColor: [248, 250, 252] },
-      columnStyles: section.showMoney
-        ? { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } }
-        : { 2: { halign: 'right' } },
-    });
-
-    cursorY = tableEndY(doc, cursorY) + 4;
-
-    if (section.showMoney && section.total !== null) {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9);
-      doc.setTextColor(...SLATE_900);
-      doc.text(
-        `Subtotal: ${formatCurrency(section.total)}`,
-        PAGE_WIDTH_MM - MARGIN_MM,
-        cursorY,
-        { align: 'right' },
-      );
-      cursorY += 8;
-    }
-
-    if (cursorY > PAGE_HEIGHT_MM - 50) {
-      doc.addPage();
-      cursorY = MARGIN_MM + 8;
-    }
-  }
-
-  if (report.internalTotals) {
-    autoTable(doc, {
-      startY: cursorY,
-      margin: { left: MARGIN_MM, right: MARGIN_MM },
-      theme: 'plain',
-      styles: { fontSize: 10, cellPadding: 1.5 },
-      columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } },
-      body: [
-        ['Chapas', formatCurrency(report.internalTotals.materials)],
-        ['Ferragens', formatCurrency(report.internalTotals.hardware)],
-        ['Custo de fabricação', formatCurrency(report.internalTotals.subtotal)],
-        ...(report.internalTotals.extras > 0
-          ? [['Serviços cobrados', formatCurrency(report.internalTotals.extras)]]
-          : []),
-        [
-          `Lucro sobre o custo (${report.internalTotals.marginPercent}%)`,
-          formatCurrency(report.internalTotals.marginValue),
-        ],
-      ],
-    });
-    cursorY = tableEndY(doc, cursorY) + 6;
-  }
-
-  doc.setDrawColor(...SLATE_200);
-  doc.line(MARGIN_MM, cursorY, PAGE_WIDTH_MM - MARGIN_MM, cursorY);
-  cursorY += 8;
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.setTextColor(...SLATE_900);
-  doc.text(report.finalCostLabel, MARGIN_MM, cursorY);
-  doc.text(formatCurrency(report.finalCost), PAGE_WIDTH_MM - MARGIN_MM, cursorY, {
-    align: 'right',
+    ),
+    foot:
+      showSubtotal && section.showMoney && section.total !== null
+        ? [
+            [
+              { content: 'Subtotal', colSpan: 4, styles: { ...right, textColor: SLATE_500 } },
+              { content: formatCurrency(section.total), styles: right },
+            ],
+          ]
+        : undefined,
   });
-  cursorY += 10;
-
-  if (report.terms) cursorY = drawTerms(doc, report.terms, cursorY);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(...SLATE_500);
-  if (cursorY > PAGE_HEIGHT_MM - 40) {
-    doc.addPage();
-    cursorY = MARGIN_MM + 8;
-  }
-  for (const note of report.notes) {
-    doc.text(`· ${note}`, MARGIN_MM, cursorY, { maxWidth: CONTENT_WIDTH_MM });
-    cursorY += 5;
-  }
-
-  drawFooter(doc, report, 'Orçamento');
+  return tableEndY(doc, y) + 9;
 }
 
-export function buildReportPdf(params: ReportPdfParams): jsPDF {
+function drawTerms(doc: jsPDF, terms: NonNullable<ReportModel['terms']>, startY: number): number {
+  let y = drawHeading(doc, 'Condições', ensureRoom(doc, startY, 36)) - 3;
+  y = drawKeyValues(doc, y, terms.lines.map((line) => [line.label, line.value])) + 5;
+
+  // Incluso e não incluso lado a lado.
+  const lists = (
+    [
+      ['Incluso no valor', terms.inclusions],
+      ['Não incluso', terms.exclusions],
+    ] as const
+  ).filter(([, items]) => items.length > 0);
+  if (lists.length > 0) {
+    autoTable(doc, {
+      startY: y,
+      margin: { left: MARGIN_MM, right: MARGIN_MM, top: TOP_MM, bottom: PAGE_HEIGHT_MM - BOTTOM_MM },
+      theme: 'plain',
+      rowPageBreak: 'avoid',
+      styles: { fontSize: 9, textColor: SLATE_900, cellPadding: { top: 1, bottom: 1, left: 0, right: 6 } },
+      head: [lists.map(([title]) => title)],
+      body: [lists.map(([, items]) => items.map((item) => `• ${item}`).join('\n'))],
+    });
+    y = tableEndY(doc, y) + 4;
+  }
+  return y;
+}
+
+function drawAcceptance(doc: jsPDF, startY: number) {
+  const y = ensureRoom(doc, startY, 30);
+  setText(doc, 11, SLATE_900, 'bold');
+  doc.text('Aceite do cliente', MARGIN_MM, y);
+  doc.setDrawColor(...SLATE_500);
+  doc.setLineWidth(0.2);
+  doc.line(MARGIN_MM, y + 18, MARGIN_MM + 115, y + 18);
+  doc.line(MARGIN_MM + 127, y + 18, RIGHT_MM, y + 18);
+  setText(doc, 8, SLATE_500);
+  doc.text('Assinatura', MARGIN_MM, y + 22);
+  doc.text('Data', MARGIN_MM + 127, y + 22);
+}
+
+function drawReport(doc: jsPDF, report: ReportModel, startY: number | null) {
+  if (startY === null) doc.addPage();
+  let y = drawHeading(
+    doc,
+    report.audience === 'cliente' ? 'Orçamento detalhado' : 'Relatório de produção',
+    startY === null ? TOP_MM : ensureRoom(doc, startY, 46),
+  );
+  y += 3;
+
+  const priced = report.sections.filter((section) => section.showMoney && section.total !== null);
+  for (const section of report.sections) y = drawSection(doc, section, y, priced.length > 1);
+
+  const totals = report.internalTotals;
+  const recap: [string, string][] = totals
+    ? [
+        ['Chapas', formatCurrency(totals.materials)],
+        ['Ferragens', formatCurrency(totals.hardware)],
+        ['Custo de fabricação', formatCurrency(totals.subtotal)],
+        ...(totals.extras > 0 ? [['Serviços cobrados', formatCurrency(totals.extras)] as [string, string]] : []),
+        [`Lucro sobre o custo (${totals.marginPercent}%)`, formatCurrency(totals.marginValue)],
+      ]
+    : [];
+
+  setText(doc, 8, SLATE_500);
+  const notes = report.notes.flatMap((note) => wrap(doc, `· ${note}`, CONTENT_WIDTH_MM));
+  const notesHeight = notes.length * 4 + 6;
+
+  // O valor leva as observações junto: elas não podem sobrar sozinhas numa página.
+  y = ensureRoom(doc, y, recap.length * 7.5 + 30 + (report.terms ? 0 : notesHeight));
+  if (recap.length > 0) y = drawKeyValues(doc, y, recap) + 6;
+  y = drawTotal(doc, report, y) + 10;
+
+  if (report.terms) y = drawTerms(doc, report.terms, y) + 3;
+
+  y = ensureRoom(doc, y, notesHeight);
+  setText(doc, 8, SLATE_500);
+  doc.text(notes, MARGIN_MM, y, { lineHeightFactor: 1.4 });
+  y += notesHeight + 4;
+
+  if (report.terms?.acceptance) drawAcceptance(doc, y);
+}
+
+/** Rodapé por último, quando já se sabe quantas páginas saíram. */
+function drawFooters(doc: jsPDF, report: ReportModel) {
+  const pages = doc.getNumberOfPages();
+  const y = PAGE_HEIGHT_MM - 8;
+  for (let page = 1; page <= pages; page += 1) {
+    doc.setPage(page);
+    setText(doc, 8, SLATE_500);
+    doc.text(wrap(doc, report.projectName, 58)[0] ?? '', MARGIN_MM, y);
+    if (report.watermark) doc.text('Orçamento gerado com Móveis Planejados', PAGE_WIDTH_MM / 2, y, { align: 'center' });
+    doc.text(`Página ${page} de ${pages}`, RIGHT_MM, y, { align: 'right' });
+  }
+}
+
+export function buildReportPdf({ report, slides = [] }: ReportPdfParams): jsPDF {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
-
-  drawCover(doc, params);
-
-  const slides = params.slides ?? [];
-  slides.forEach((slide, index) => drawSlide(doc, params.report, slide, index, slides.length));
-
-  drawReport(doc, params.report);
-
+  const continueAt = drawCover(doc, report, slides[0]);
+  drawSlides(doc, slides.slice(1));
+  drawReport(doc, report, continueAt);
+  drawFooters(doc, report);
   return doc;
 }
 

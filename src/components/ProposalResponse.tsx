@@ -39,7 +39,7 @@ export function ClientResponseForm({ token, defaultName }: { token: string; defa
 
   if (done) {
     return (
-      <section className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-center">
+      <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-center">
         <p className="text-sm font-semibold text-emerald-800">
           {done === 'aprovado' ? 'Proposta aprovada. Obrigado!' : 'Pedido de ajuste enviado. Já vamos te responder.'}
         </p>
@@ -48,7 +48,7 @@ export function ClientResponseForm({ token, defaultName }: { token: string; defa
   }
 
   return (
-    <section className="mt-5 rounded-xl border border-slate-200 bg-white p-5">
+    <section id="resposta" className="scroll-mt-4 rounded-xl border border-slate-200 bg-white p-5">
       <h2 className="text-sm font-semibold text-slate-900">Sua resposta</h2>
       <p className="mt-0.5 text-xs text-slate-500">Aprove a proposta ou peça um ajuste: o marceneiro recebe na hora.</p>
       <input
