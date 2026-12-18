@@ -1,12 +1,14 @@
 // Imagem realista pela API da Higgsfield (https://docs.higgsfield.ai).
 // Fluxo: pede URL de upload -> envia a foto -> cria o pedido -> consulta até terminar -> baixa a imagem.
-// Secrets: HIGGSFIELD_KEY_ID, HIGGSFIELD_KEY_SECRET; opcional HIGGSFIELD_MODEL (padrão Qwen Image 3 Edit).
+// Secrets: HIGGSFIELD_KEY_ID, HIGGSFIELD_KEY_SECRET; opcional HIGGSFIELD_MODEL (padrão GPT Image 2.5 Flare, o mais realista dos testados) e HIGGSFIELD_QUALITY.
 
 import { decodeBase64, encodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { NEGATIVE_PROMPT } from './prompts.ts';
 
 const API = 'https://api.higgsfield.ai';
-const MODEL = Deno.env.get('HIGGSFIELD_MODEL') ?? 'alibaba/qwen-image-3/edit';
+const MODEL = Deno.env.get('HIGGSFIELD_MODEL') ?? 'marketing-studio/image/flare';
+// Só para modelos com nível de qualidade (Marketing Studio, Grok): mais alto = mais caro e lento.
+const QUALITY = Deno.env.get('HIGGSFIELD_QUALITY') ?? 'medium';
 // A função do Supabase tem limite de tempo; acima disso o pedido é cancelado.
 const TIMEOUT_MS = 110_000;
 
@@ -35,7 +37,7 @@ export function higgsfieldConfigured(): boolean {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// O Qwen não aceita 4:5 nem 5:4: usa o mais próximo.
+// Os modelos da Higgsfield não aceitam 4:5 nem 5:4: usa o mais próximo.
 const ASPECT_FIX: Record<string, string> = { '4:5': '3:4', '5:4': '4:3' };
 
 export async function renderWithHiggsfield(prompt: string, imageBase64: string, mimeType: string, aspect: string): Promise<RenderResult> {
@@ -97,10 +99,11 @@ export async function renderWithHiggsfield(prompt: string, imageBase64: string, 
     body: JSON.stringify({
       prompt,
       image_urls: [public_url],
-      resolution: '1k',
+      resolution: isQwen ? '2k' : '1k',
       aspect_ratio: ASPECT_FIX[aspect] ?? aspect,
       // O prompt já é detalhado: sem "melhorar" o texto, o móvel fica como foi desenhado.
-      ...(isQwen ? { prompt_extend: false, enable_thinking: false, negative_prompt: NEGATIVE_PROMPT } : {}),
+      ...(isQwen ? { prompt_extend: false, enable_thinking: false, negative_prompt: NEGATIVE_PROMPT } : { quality: QUALITY }),
+      ...(MODEL.startsWith('marketing-studio') ? { enhance_prompt: false } : {}),
     }),
   });
   if (!submit.ok) return fromStatus(submit.status);

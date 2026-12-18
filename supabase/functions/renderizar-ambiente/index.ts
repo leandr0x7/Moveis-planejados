@@ -1,4 +1,4 @@
-// Edge Function: imagem realista do ambiente (Higgsfield se configurada, senão Gemini).
+// Edge Function: imagem realista do ambiente (Gemini; Higgsfield de reserva).
 //
 // Publicar (o secret é o único passo manual):
 //   supabase secrets set GEMINI_API_KEY=...
@@ -23,11 +23,8 @@ import {
   sanitizeNote,
 } from './prompts.ts';
 import type { Aspect, RenderMode, RenderStyle } from './prompts.ts';
+import { geminiConfigured, renderWithGemini } from './gemini.ts';
 import { higgsfieldConfigured, renderWithHiggsfield } from './higgsfield.ts';
-
-// Tenta na ordem: se um modelo recusa (sem cota, fora do ar), passa para o próximo.
-const MODELS = [Deno.env.get('GEMINI_IMAGE_MODEL') ?? 'gemini-3.1-flash-image', 'gemini-2.5-flash-image'];
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** ~4,5 MB de imagem em base64. O navegador reduz antes de enviar. */
 const MAX_BASE64_LENGTH = 6_000_000;
@@ -54,9 +51,12 @@ Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return json({ error: 'Método não permitido.' }, 405);
 
-  // Higgsfield tem prioridade quando as chaves dela estão configuradas; senão, Gemini.
-  const geminiKey = Deno.env.get('GEMINI_API_KEY') ?? '';
-  if (!geminiKey && !higgsfieldConfigured()) return json({ error: 'A IA de imagem ainda não foi configurada.', code: 'not_configured' }, 503);
+  // Nano Banana (Gemini) é o mais realista; a Higgsfield entra se ele falhar ou estiver sem cota.
+  const engines = [
+    ...(geminiConfigured() ? [renderWithGemini] : []),
+    ...(higgsfieldConfigured() ? [renderWithHiggsfield] : []),
+  ];
+  if (engines.length === 0) return json({ error: 'A IA de imagem ainda não foi configurada.', code: 'not_configured' }, 503);
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
@@ -125,83 +125,13 @@ Deno.serve(async (request: Request) => {
   }
 
   try {
-    if (higgsfieldConfigured()) {
-      const result = await renderWithHiggsfield(prompt, image, mimeType, aspect);
-      if (!result.ok) {
-        await refund();
-        return json({ error: result.error, code: result.code }, result.status);
-      }
-      return json({ image: result.image, mimeType: result.mimeType, remaining });
-    }
-
-    const body = JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType, data: image } }] }],
-      generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect } },
-    });
-
-    // Pico momentâneo (429 por minuto, 500/503): espera e tenta de novo.
-    // Cota zerada ("limit: 0", cota do dia) não passa esperando: vai direto ao próximo modelo.
-    let response: Response | null = null;
-    let semCota = false;
-    let ocupado = false;
-    tentativas: for (const model of [...new Set(MODELS)]) {
-      for (const delay of [0, 2000, 5000]) {
-        if (delay) await wait(delay);
-        response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-goog-api-key': geminiKey },
-          body,
-        });
-        if (response.ok) break tentativas;
-        // O motivo real fica no log da função (Supabase > Edge Functions > Logs).
-        const reason = (await response.text()).slice(0, 600);
-        console.error(`gemini ${model} ${response.status}: ${reason}`);
-        const zerada = /limit: 0|PerDay|free_tier|billing/i.test(reason);
-        semCota ||= zerada;
-        ocupado ||= response.status === 429 && !zerada;
-        if (![429, 500, 503].includes(response.status) || zerada) break;
-      }
-    }
-
-    if (!response?.ok) {
+    let result = await engines[0](prompt, image, mimeType, aspect);
+    if (!result.ok && engines[1]) result = await engines[1](prompt, image, mimeType, aspect);
+    if (!result.ok) {
       await refund();
-      if (ocupado) {
-        return json({ error: 'A IA atingiu o limite de uso por agora. Tente de novo daqui a alguns minutos.', code: 'busy' }, 503);
-      }
-      if (semCota) {
-        return json(
-          { error: 'A imagem realista está indisponível: a conta de IA do sistema não tem cota para gerar imagens. Avise o suporte.', code: 'no_quota' },
-          503,
-        );
-      }
-      return json({ error: 'A IA não conseguiu gerar a imagem. Tente de novo.', code: 'upstream' }, 502);
+      return json({ error: result.error, code: result.code }, result.status);
     }
-
-    const data = (await response.json()) as {
-      candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] }; finishReason?: string }[];
-      promptFeedback?: { blockReason?: string };
-    };
-
-    const part = data.candidates?.[0]?.content?.parts?.find((item) => item.inlineData?.data);
-    if (!part?.inlineData?.data) {
-      await refund();
-      const blocked = data.promptFeedback?.blockReason || /SAFETY|PROHIBITED/.test(data.candidates?.[0]?.finishReason ?? '');
-      return json(
-        {
-          error: blocked
-            ? 'A IA recusou esta imagem. Tente outra foto ou outro enquadramento.'
-            : 'A IA não devolveu imagem. Tente de novo.',
-          code: blocked ? 'blocked' : 'empty',
-        },
-        422,
-      );
-    }
-
-    return json({
-      image: part.inlineData.data,
-      mimeType: part.inlineData.mimeType ?? 'image/png',
-      remaining,
-    });
+    return json({ image: result.image, mimeType: result.mimeType, remaining });
   } catch (cause) {
     console.error('renderizar-ambiente', cause);
     await refund();

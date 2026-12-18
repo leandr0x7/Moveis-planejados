@@ -56,6 +56,8 @@ interface RoomCanvasProps {
   onRegisterViewGetter?: (getter: GetRoomView | null) => void;
   /** Proporção do quadro, para o enquadramento automático. Padrão: 16:9. */
   viewAspect?: number;
+  /** Parede, piso e teto continuam além do cômodo: base da imagem de IA, sem vazio em volta. */
+  enclosed?: boolean;
 }
 
 interface DragState {
@@ -75,19 +77,23 @@ function CaptureBridge({
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
   const camera = useThree((state) => state.camera);
-  const advance = useThree((state) => state.advance);
+  const get = useThree((state) => state.get);
 
   useEffect(() => {
     if (!onRegisterCapture) return undefined;
     // `advance` desenha o quadro na hora, com os efeitos (`gl.render` os pularia).
     // Sem isso a captura podia vir antes do primeiro quadro e sair toda preta.
     onRegisterCapture(() => {
+      const { size, advance } = get();
+      // O EffectComposer guarda o tamanho numa variável global: com outro canvas na tela,
+      // este herdava o tamanho dele e a captura saía cortada.
+      gl.setSize(size.width, size.height);
       advance(performance.now());
       advance(performance.now());
       return gl.domElement.toDataURL('image/jpeg', 0.92);
     });
     return () => onRegisterCapture(null);
-  }, [gl, scene, camera, advance, onRegisterCapture]);
+  }, [gl, scene, camera, get, onRegisterCapture]);
 
   return null;
 }
@@ -117,10 +123,10 @@ function ViewBridge({
 }
 
 /** Piso: caixa fina cujas UVs andam em metros, para a régua ter tamanho real. */
-function FloorSlab({ room }: { room: RoomSetup }) {
+function FloorSlab({ room, extra }: { room: RoomSetup; extra: number }) {
   const kind = room.floorKind ?? ROOM_PRESETS[room.roomType].floorKind;
-  const w = room.width_mm * MM_TO_M + 0.2;
-  const d = room.depth_mm * MM_TO_M + 0.1;
+  const w = room.width_mm * MM_TO_M + 0.2 + extra;
+  const d = room.depth_mm * MM_TO_M + 0.1 + extra;
   const tile = floorTileSizeM(kind);
 
   const geometry = useMemo(() => {
@@ -129,49 +135,61 @@ function FloorSlab({ room }: { room: RoomSetup }) {
     const normal = box.getAttribute('normal');
     const uv = box.getAttribute('uv');
     for (let index = 0; index < position.count; index += 1) {
-      const x = position.getX(index);
+      const x = position.getX(index) + extra / 2;
       const y = position.getY(index);
-      const z = position.getZ(index);
+      const z = position.getZ(index) + extra / 2;
       if (Math.abs(normal.getY(index)) > 0.5) uv.setXY(index, x / tile, z / tile);
       else if (Math.abs(normal.getZ(index)) > 0.5) uv.setXY(index, x / tile, y / tile);
       else uv.setXY(index, z / tile, y / tile);
     }
     uv.needsUpdate = true;
     return box;
-  }, [w, d, tile]);
+  }, [w, d, tile, extra]);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   return (
-    <mesh geometry={geometry} position={[0, -0.02, 0]} receiveShadow material={getFloorMaterial(kind, room.floorColor)} />
+    <mesh geometry={geometry} position={[extra / 2, -0.02, extra / 2]} receiveShadow material={getFloorMaterial(kind, room.floorColor)} />
   );
 }
 
-function Shell({ room }: { room: RoomSetup }) {
+/** Quanto parede, piso e teto passam do cômodo na base da IA, em metros. */
+const ENCLOSED_EXTRA_M = 20;
+
+function Shell({ room, enclosed }: { room: RoomSetup; enclosed: boolean }) {
   const w = room.width_mm * MM_TO_M;
   const d = room.depth_mm * MM_TO_M;
   const h = room.height_mm * MM_TO_M;
   const thickness = 0.1;
+  // Só para a frente e para a direita: são os lados abertos, por onde a câmera olha.
+  const extra = enclosed ? ENCLOSED_EXTRA_M : 0;
 
   return (
     <group>
-      <FloorSlab room={room} />
+      <FloorSlab room={room} extra={extra} />
+      {/* Teto visto só por baixo: com a câmera acima dele, não tampa a cena. */}
+      {enclosed ? (
+        <mesh position={[extra / 2, h, extra / 2]} rotation-x={Math.PI / 2}>
+          <planeGeometry args={[w + extra, d + extra]} />
+          <meshStandardMaterial color="#ffffff" roughness={0.95} />
+        </mesh>
+      ) : null}
       {/* parede do fundo */}
-      <mesh position={[0, h / 2, -d / 2 - thickness / 2]} receiveShadow>
-        <boxGeometry args={[w + thickness * 2, h, thickness]} />
+      <mesh position={[extra / 2, h / 2, -d / 2 - thickness / 2]} receiveShadow>
+        <boxGeometry args={[w + thickness * 2 + extra, h, thickness]} />
         <meshStandardMaterial color={room.wallColor} roughness={0.95} />
       </mesh>
       {/* parede da esquerda */}
-      <mesh position={[-w / 2 - thickness / 2, h / 2, 0]} receiveShadow>
-        <boxGeometry args={[thickness, h, d]} />
+      <mesh position={[-w / 2 - thickness / 2, h / 2, extra / 2]} receiveShadow>
+        <boxGeometry args={[thickness, h, d + extra]} />
         <meshStandardMaterial color={room.wallColor} roughness={0.95} />
       </mesh>
       {/* rodapé */}
-      <mesh position={[0, 0.05, -d / 2 + 0.01]}>
-        <boxGeometry args={[w, 0.1, 0.02]} />
+      <mesh position={[extra / 2, 0.05, -d / 2 + 0.01]}>
+        <boxGeometry args={[w + extra, 0.1, 0.02]} />
         <meshStandardMaterial color="#ffffff" roughness={0.8} />
       </mesh>
-      <mesh position={[-w / 2 + 0.01, 0.05, 0]}>
-        <boxGeometry args={[0.02, 0.1, d]} />
+      <mesh position={[-w / 2 + 0.01, 0.05, extra / 2]}>
+        <boxGeometry args={[0.02, 0.1, d + extra]} />
         <meshStandardMaterial color="#ffffff" roughness={0.8} />
       </mesh>
     </group>
@@ -232,6 +250,7 @@ export function RoomCanvas({
   onRegisterCapture,
   onRegisterViewGetter,
   viewAspect,
+  enclosed = false,
 }: RoomCanvasProps) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -305,7 +324,7 @@ export function RoomCanvas({
         if (interactive) onSelect?.(null);
       }}
     >
-      <color attach="background" args={['#e3e6ea']} />
+      <color attach="background" args={[enclosed ? '#f5f3ef' : '#e3e6ea']} />
       <PerspectiveCamera makeDefault fov={ROOM_CAMERA_FOV_DEG} near={0.05} far={120} position={view.position} />
       {interactive ? (
         <OrbitControls
@@ -326,7 +345,7 @@ export function RoomCanvas({
       <KeyLight extent={span * 0.8} position={[w * 0.3, h * 1.5, d * 0.45]} intensity={1.35} />
       <ambientLight intensity={0.15} />
 
-      <Shell room={room} />
+      <Shell room={room} enclosed={enclosed} />
 
       {/* Plano invisível do piso: recebe o ponteiro durante o arraste. */}
       {interactive ? (

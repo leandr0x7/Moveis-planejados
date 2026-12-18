@@ -66,6 +66,8 @@ interface UseSlideExporterParams {
 
 export function useSlideExporter({ assembly3d, style, furnitureType }: UseSlideExporterParams) {
   const [target, setTarget] = useState<AmbienteScene | null>(null);
+  // Base da imagem de IA: cômodo fechado, sem o vazio em volta do cenário.
+  const [enclosed, setEnclosed] = useState(false);
   const [busy, setBusy] = useState(false);
   const captureRef = useRef<(() => string) | null>(null);
   const waiterRef = useRef<(() => void) | null>(null);
@@ -85,6 +87,7 @@ export function useSlideExporter({ assembly3d, style, furnitureType }: UseSlideE
       if (usable.length === 0) return [];
 
       setBusy(true);
+      setEnclosed(Boolean(options?.ignoreAi));
       const captured: CapturedSlide[] = [];
 
       try {
@@ -186,6 +189,7 @@ export function useSlideExporter({ assembly3d, style, furnitureType }: UseSlideE
             <RoomCanvas
               key={target.id}
               room={target.room}
+              enclosed={enclosed}
               assembly3d={assembly3d}
               style={style}
               furnitureType={furnitureType}
@@ -203,7 +207,7 @@ export function useSlideExporter({ assembly3d, style, furnitureType }: UseSlideE
           )}
         </div>
       ) : null,
-    [target, offscreenWidth, offscreenHeight, assembly3d, style, furnitureType, registerCapture],
+    [target, enclosed, offscreenWidth, offscreenHeight, assembly3d, style, furnitureType, registerCapture],
   );
 
   return { element, captureAll, busy };

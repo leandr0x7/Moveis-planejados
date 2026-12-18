@@ -15,13 +15,13 @@ export type Aspect = (typeof ASPECTS)[number];
 
 const STYLE_TEXT: Record<RenderStyle, string> = {
   claro:
-    'bright and airy, neutral light palette, soft diffused daylight from a window, clean and contemporary',
+    'bright and airy, generous soft daylight, clean and contemporary',
   aconchegante:
-    'warm and cozy, golden soft light, natural textures such as linen, wool and light wood, inviting atmosphere',
+    'warm and cozy, golden late-afternoon light, lamps glowing, inviting atmosphere',
   sofisticado:
-    'elegant and refined, premium materials, subtle warm accent lighting, rich but restrained palette, upscale interior',
+    'elegant and refined, premium materials, dramatic warm accent lighting, upscale interior',
   escandinavo:
-    'scandinavian minimalism, light woods, white walls, a few carefully chosen decor items, calm and uncluttered',
+    'scandinavian calm, clear soft northern daylight, uncluttered, a few carefully chosen decor items',
 };
 
 const ROOM_TEXT: Record<string, string> = {
@@ -55,7 +55,7 @@ const LOCKED_CAMERA =
 /** Para modelos que aceitam dizer o que evitar (Qwen). */
 export const NEGATIVE_PROMPT =
   'different camera angle, changed perspective, rotated view, zoom, crop, recomposed framing, moved furniture, ' +
-  'resized furniture, extra doors, extra drawers, extra shelves, missing parts, people, text, watermark';
+  'resized furniture, extra doors, extra drawers, extra shelves, missing parts, changed colors, repainted walls, lamps off, flat lighting, CGI, 3D render look, plastic surfaces, people, text, watermark';
 
 export function buildPrompt(input: PromptInput): string {
   const room = ROOM_TEXT[input.room] ?? 'room';
@@ -71,14 +71,22 @@ export function buildPrompt(input: PromptInput): string {
 
   if (input.mode === 'cena') {
     return (
-      `Edit the attached image: turn this 3D render of a ${room} into a PHOTOREALISTIC photograph, as if a real ` +
-      `camera had taken the very same shot. ${LOCKED_CAMERA} ` +
-      `Keep every object where it is; do not add, remove or move furniture. If doors or drawers are open, keep them open. ` +
-      `${keepFurniture} ` +
-      `Plain light-gray areas around the room are empty background, not part of the scene: fill them by simply ` +
-      `continuing the existing walls, floor and ceiling, without changing the camera. ` +
-      `Change only materials and light: real wood grain, matte lacquer, brushed metal, fabric, soft natural shadows, ` +
-      `gentle reflections and ambient occlusion. Mood of the light and finishes: ${style}.${note} ${LOCKED_CAMERA} ${FOOTER}`
+      `Turn this plain 3D preview of a ${room} into a REAL PHOTOGRAPH for a high-end interior design magazine. ` +
+      `Whoever sees it must feel they are standing inside a finished, lived-in home; nothing may look like CGI. \n` +
+      `KEEP: ${LOCKED_CAMERA} Keep every object in its place and KEEP EVERY COLOR: wall paint, floor, rug, bedding and ` +
+      `furniture stay the same hue as in the image (a pink wall stays pink). Do not add, remove or move furniture. ` +
+      `If doors or drawers are open, keep them open. ${keepFurniture}\n` +
+      `FINISH THE ROOM: the walls, floor and white ceiling reach the edges of the frame; keep them where they are. Any flat ` +
+      `off-white area above the walls is the ceiling. Do NOT move closer: nothing visible may grow, shift or leave the frame. \n` +
+      `LIGHT: switch ON every lamp in the scene, with a warm glow, visible halos on the walls and soft light pools; ` +
+      `real daylight enters through the windows and spreads over floor and fabrics; light bounces between surfaces, ` +
+      `with deep soft contact shadows under and behind every piece and natural contrast between bright and dim corners. \n` +
+      `MATERIALS: wood with pores, grain and slightly uneven sheen; floor planks with joints and soft reflections; lacquered ` +
+      `panels with realistic edges and gaps; fabrics with weave, wrinkles and weight; translucent curtains; plaster with ` +
+      `subtle texture; real glass and metal. A few small everyday items on existing surfaces are welcome, never hiding the furniture. \n` +
+      `Shot on a full-frame camera, natural dynamic range, true-to-life detail. Mood of the light only: ${style}.${note} ` +
+      `FINAL CHECK: laid over the attached image, every wall corner, door, window, bed and cabinet edge must line up at the same ` +
+      `position and size, and the custom furniture must have the same doors, drawers, divisions and handles: never split a door or a drawer front in two. ${FOOTER}`
     );
   }
 
