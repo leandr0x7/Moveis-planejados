@@ -286,6 +286,16 @@ export function RoomEditor({
     updateRoom({ view }, 'fixar ângulo do slide', 'angulo');
   }
 
+  /**
+   * A IA parte do ângulo que está NA TELA, e ele fica fixado: senão ela receberia
+   * o enquadramento automático e a imagem sairia de um ponto que ninguém escolheu.
+   */
+  function handleCaptureForAi(target: AmbienteScene) {
+    const view = viewGetterRef.current?.() ?? room.view;
+    updateRoom({ view }, 'fixar ângulo do slide', 'angulo');
+    return onCaptureScene({ ...target, room: { ...room, view } });
+  }
+
   const selectionLabel = furnitureSelected
     ? 'Seu móvel'
     : selectedItem
@@ -584,7 +594,7 @@ export function RoomEditor({
           furnitureDescription={furnitureDescription}
           roomType={room.roomType}
           onUpdateScene={onUpdateScene}
-          onCaptureBase={onCaptureScene}
+          onCaptureBase={handleCaptureForAi}
         />
 
         <div className="border-t border-slate-100 pt-3">

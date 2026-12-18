@@ -46,6 +46,17 @@ export interface PromptInput {
 const FOOTER =
   'Output a single photorealistic image. No people, no text, no logos, no watermarks, no borders.';
 
+/** O marceneiro escolhe o ângulo: a IA só pode mexer em material e luz. */
+const LOCKED_CAMERA =
+  'THE CAMERA IS LOCKED: same camera position, height, angle, lens, perspective, zoom and framing as the attached image. ' +
+  'Every wall line, corner, object and furniture edge must stay at the same place and size in the frame. ' +
+  'Do not rotate, zoom, crop, straighten or recompose the view, even if the angle is unusual.';
+
+/** Para modelos que aceitam dizer o que evitar (Qwen). */
+export const NEGATIVE_PROMPT =
+  'different camera angle, changed perspective, rotated view, zoom, crop, recomposed framing, moved furniture, ' +
+  'resized furniture, extra doors, extra drawers, extra shelves, missing parts, people, text, watermark';
+
 export function buildPrompt(input: PromptInput): string {
   const room = ROOM_TEXT[input.room] ?? 'room';
   const style = STYLE_TEXT[input.style];
@@ -60,13 +71,14 @@ export function buildPrompt(input: PromptInput): string {
 
   if (input.mode === 'cena') {
     return (
-      `You are a professional interior visualization artist. The attached image is a plain 3D render of a ${room} ` +
-      `containing a custom-built planned furniture piece. Recreate it as a PHOTOREALISTIC interior photograph. ` +
-      `Keep the exact camera angle, framing, room layout, wall and floor colors, and the position of every object. ` +
-      `${keepFurniture} If doors or drawers are open, keep them open. ` +
-      `Upgrade the realism: real materials (wood grain, matte lacquer, brushed metal), natural window light with soft ` +
-      `shadows, gentle reflections, ambient occlusion, subtle depth of field, and tasteful decor that does not hide ` +
-      `the furniture. Style: ${style}.${note} ${FOOTER}`
+      `Edit the attached image: turn this 3D render of a ${room} into a PHOTOREALISTIC photograph, as if a real ` +
+      `camera had taken the very same shot. ${LOCKED_CAMERA} ` +
+      `Keep every object where it is; do not add, remove or move furniture. If doors or drawers are open, keep them open. ` +
+      `${keepFurniture} ` +
+      `Plain light-gray areas around the room are empty background, not part of the scene: fill them by simply ` +
+      `continuing the existing walls, floor and ceiling, without changing the camera. ` +
+      `Change only materials and light: real wood grain, matte lacquer, brushed metal, fabric, soft natural shadows, ` +
+      `gentle reflections and ambient occlusion. Mood of the light and finishes: ${style}.${note} ${LOCKED_CAMERA} ${FOOTER}`
     );
   }
 
@@ -75,7 +87,7 @@ export function buildPrompt(input: PromptInput): string {
       `The attached image is a real photo of a ${room} with a custom-built planned furniture piece digitally ` +
       `placed into it. Make the composite photographically seamless: match the lighting, color temperature, ` +
       `perspective and shadows of the room, add realistic contact shadows and subtle reflections, and blend the ` +
-      `edges. Keep everything else in the photo unchanged: walls, floor, objects, camera angle and framing. ` +
+      `edges. ${LOCKED_CAMERA} Keep everything else in the photo unchanged: walls, floor, objects, camera angle and framing. ` +
       `${keepFurniture} Style adjustments must stay subtle and true to the original photo.${note} ${FOOTER}`
     );
   }

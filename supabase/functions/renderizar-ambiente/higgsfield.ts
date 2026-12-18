@@ -3,6 +3,7 @@
 // Secrets: HIGGSFIELD_KEY_ID, HIGGSFIELD_KEY_SECRET; opcional HIGGSFIELD_MODEL (padrão Qwen Image 3 Edit).
 
 import { decodeBase64, encodeBase64 } from 'jsr:@std/encoding@1/base64';
+import { NEGATIVE_PROMPT } from './prompts.ts';
 
 const API = 'https://api.higgsfield.ai';
 const MODEL = Deno.env.get('HIGGSFIELD_MODEL') ?? 'alibaba/qwen-image-3/edit';
@@ -99,7 +100,7 @@ export async function renderWithHiggsfield(prompt: string, imageBase64: string, 
       resolution: '1k',
       aspect_ratio: ASPECT_FIX[aspect] ?? aspect,
       // O prompt já é detalhado: sem "melhorar" o texto, o móvel fica como foi desenhado.
-      ...(isQwen ? { prompt_extend: false, enable_thinking: false } : {}),
+      ...(isQwen ? { prompt_extend: false, enable_thinking: false, negative_prompt: NEGATIVE_PROMPT } : {}),
     }),
   });
   if (!submit.ok) return fromStatus(submit.status);

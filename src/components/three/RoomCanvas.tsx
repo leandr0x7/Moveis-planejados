@@ -75,14 +75,19 @@ function CaptureBridge({
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
   const camera = useThree((state) => state.camera);
+  const advance = useThree((state) => state.advance);
 
   useEffect(() => {
     if (!onRegisterCapture) return undefined;
-    // Não chama `gl.render`: com pós-processamento isso pularia os efeitos.
-    // O canvas guarda o último quadro (preserveDrawingBuffer), já finalizado.
-    onRegisterCapture(() => gl.domElement.toDataURL('image/jpeg', 0.92));
+    // `advance` desenha o quadro na hora, com os efeitos (`gl.render` os pularia).
+    // Sem isso a captura podia vir antes do primeiro quadro e sair toda preta.
+    onRegisterCapture(() => {
+      advance(performance.now());
+      advance(performance.now());
+      return gl.domElement.toDataURL('image/jpeg', 0.92);
+    });
     return () => onRegisterCapture(null);
-  }, [gl, scene, camera, onRegisterCapture]);
+  }, [gl, scene, camera, advance, onRegisterCapture]);
 
   return null;
 }

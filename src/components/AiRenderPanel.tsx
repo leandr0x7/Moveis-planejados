@@ -128,7 +128,8 @@ export function AiRenderPanel({
         </span>
       </div>
       <p className="text-xs text-slate-500">
-        A IA transforma este ambiente numa imagem de catálogo, mantendo o seu móvel como projetado.
+        A IA transforma este ambiente numa imagem de catálogo, mantendo o seu móvel como projetado
+        {sceneKind === 'cena' ? ' e o ângulo que está na tela agora' : ''}.
       </p>
 
       {!available ? (
