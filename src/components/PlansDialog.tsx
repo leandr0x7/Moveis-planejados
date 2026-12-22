@@ -177,13 +177,31 @@ export function PlansDialog({ subscription, onClose, onChanged }: PlansDialogPro
                   <p className="text-sm font-semibold text-slate-900">{plan.name}</p>
                   <p className="text-xs text-slate-500">{plan.tagline}</p>
 
-                  <p className="mt-3">
-                    <span className="text-2xl font-bold text-slate-900">{formatBRL(price.monthlyPriceBRL)}</span>
-                    <span className="text-xs text-slate-500"> /mês</span>
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    {formatBRL(price.totalPriceBRL)} cobrado a cada {PERIOD_LABEL[periodMonths].toLowerCase()}
-                  </p>
+                  <div className="mt-3">
+                    {price.discountPercent > 0 ? (
+                      <div className="mb-1 flex items-center gap-2">
+                        <span className="text-sm text-slate-400 line-through">{formatBRL(plan.monthlyPriceBRL)}</span>
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                          −{Math.round(price.discountPercent * 100)}%
+                        </span>
+                      </div>
+                    ) : null}
+                    <p className="flex items-baseline gap-1">
+                      <span className="text-3xl font-extrabold tracking-tight text-slate-900">{formatBRL(price.monthlyPriceBRL)}</span>
+                      <span className="text-sm text-slate-500">/mês</span>
+                    </p>
+                    {price.discountPercent > 0 ? (
+                      <p className="mt-1 text-xs font-semibold text-emerald-700">
+                        Economize {formatBRL(plan.monthlyPriceBRL * periodMonths - price.totalPriceBRL)} em{' '}
+                        {PERIOD_LABEL[periodMonths].toLowerCase()}
+                      </p>
+                    ) : null}
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      {periodMonths === 1
+                        ? 'Cobrado todo mês'
+                        : `${formatBRL(price.totalPriceBRL)} cobrados uma vez a cada ${PERIOD_LABEL[periodMonths].toLowerCase()}`}
+                    </p>
+                  </div>
 
                   <ul className="mt-4 space-y-1.5 text-xs text-slate-600">
                     {plan.features.map((feature) => (
