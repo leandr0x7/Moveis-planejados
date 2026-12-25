@@ -14,7 +14,7 @@
  * torna qualquer ação reversível por Ctrl+Z / botão Desfazer — inclusive os
  * ajustes dos ambientes e dos preços.
  */
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   clearManualPositionsForPiece,
   computeAssembly,
@@ -22,6 +22,7 @@ import {
   placementKey,
   resolveStructuralThickness,
 } from '../lib/assembly';
+import { askConfirm } from '../lib/ask';
 import { LOCAL_HARDWARE, LOCAL_MATERIALS } from '../lib/catalogData';
 import { differsFromMaterial, getFinish, normalizeStyle, withMaterialColors } from '../lib/finishes';
 import { loadCatalog } from '../lib/catalogStore';
@@ -41,11 +42,11 @@ import {
 import { EMPTY_BUSINESS, asBusinessInfo, loadBusinessProfile, saveBusinessProfile } from '../lib/profileStore';
 import { GRATIS_SUBSCRIPTION, isProjectLimitError, loadSubscription } from '../lib/subscription';
 import { PLAN_DEFS, TRIAL_PROJECTS } from '../lib/plans';
-import { listClients } from '../lib/clientStore';
+import { isSettled, listClients } from '../lib/clientStore';
 import type { ImportedPiece } from '../lib/importPieces';
 import { suggestHardware } from '../lib/hardwareSuggest';
 import type { HardwareSuggestion } from '../lib/hardwareSuggest';
-import type { ClientRecord } from '../lib/clientStore';
+import type { ClientRecord, ProjectStage } from '../lib/clientStore';
 import { DEFAULT_TERMS, isDefaultTerms } from '../lib/terms';
 import { activateSlot, describeModules, flattenPieces, orderedModules } from '../lib/modules';
 import { buildGrid } from '../lib/gridCabinet';
@@ -61,6 +62,7 @@ import type { BusinessInfo } from '../lib/report';
 import { ROOM_PRESETS, createRoomSetup } from '../lib/rooms';
 import { isSupabaseConfigured } from '../lib/supabaseClient';
 import { useHistoryState } from '../hooks/useHistoryState';
+import { useSession } from '../hooks/useSession';
 import type {
   AmbientePhoto,
   AmbienteScene,
@@ -207,6 +209,13 @@ function generateId(): string {
   return `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+const AUTOSAVE_DELAY_MS = 1500;
+
+/** Compara por referência: o estado do projeto é imutável, então nada mudou = mesmo objeto. */
+function sameValues(a: unknown[], b: unknown[]): boolean {
+  return a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
+}
+
 export function FurnitureBuilder() {
   const [materials, setMaterials] = useState<Material[]>(LOCAL_MATERIALS);
   const [hardwareCatalog, setHardwareCatalog] = useState<Hardware[]>(LOCAL_HARDWARE);
@@ -277,6 +286,32 @@ export function FurnitureBuilder() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [stage, setStage] = useState<ProjectStage | null>(null);
+  const { session } = useSession();
+
+  // Tudo o que vai para o banco. `savedValues` é a última versão gravada; `null` = o que
+  // está na tela agora acabou de ser aberto (ou limpo) e conta como salvo.
+  const values = [
+    project,
+    projectName,
+    clientName,
+    clientId,
+    profitMarginPercent,
+    showItemPrices,
+    proposalIntro,
+    terms,
+  ];
+  const [savedValues, setSavedValues] = useState<unknown[] | null>(null);
+  const dirty = savedValues !== null && !sameValues(values, savedValues);
+  // Venda encerrada só salva no botão, para não trocar o valor combinado sem querer.
+  const autosaves = isSupabaseConfigured && session !== null && !isSettled(stage);
+
+  // Lidos depois de um `await`, quando os valores do render já ficaram velhos.
+  const projectIdRef = useRef<string | null>(null);
+  const dirtyRef = useRef(false);
+  const failedValues = useRef<unknown[] | null>(null);
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const saveNow = useRef<() => Promise<string>>(() => Promise.reject(new Error('Projeto ainda não carregado.')));
 
   const reloadCatalog = useCallback(async () => {
     try {
@@ -451,9 +486,25 @@ export function FurnitureBuilder() {
   // Início e abertura de projeto
   // -------------------------------------------------------------------------
 
-  function handleNewProject() {
+  /** Salva o que falta antes de trocar de projeto. `false` = a pessoa preferiu ficar. */
+  async function finishCurrent(): Promise<boolean> {
+    await saveQueue.current;
+    if (dirtyRef.current && autosaves && (await handleSaveProject(true))) return true;
+    if (!dirtyRef.current) return true;
+    return askConfirm({
+      title: `Descartar as alterações de "${projectName}"?`,
+      body: 'Elas ainda não foram salvas. Para guardar, cancele, volte ao projeto e clique em Salvar.',
+      action: 'Descartar',
+      danger: true,
+    });
+  }
+
+  function clearProject() {
     reset(() => INITIAL_PROJECT, 'novo projeto');
+    projectIdRef.current = null;
     setProjectId(null);
+    setStage(null);
+    setSavedValues(null);
     setProjectName(DEFAULT_PROJECT_NAME);
     setClientName('');
     setProposalIntro('');
@@ -467,6 +518,11 @@ export function FurnitureBuilder() {
     setSelectedPieceId(null);
     setSavedAt(null);
     setSaveError(null);
+  }
+
+  async function handleNewProject() {
+    if (!(await finishCurrent())) return;
+    clearProject();
     setOpenedFromEditor(false);
     setScreen('abertura');
   }
@@ -513,9 +569,15 @@ export function FurnitureBuilder() {
     setSelectedPieceId(null);
   }
 
-  function handleRemoveModule() {
+  async function handleRemoveModule() {
     if (otherModules.length === 0) return;
-    if (!window.confirm(`Remover o módulo "${moduleName}" e as peças dele?`)) return;
+    const sure = await askConfirm({
+      title: `Remover o módulo "${moduleName}"?`,
+      body: 'As peças dele saem junto. Dá para voltar atrás em Desfazer.',
+      action: 'Remover',
+      danger: true,
+    });
+    if (!sure) return;
     commit((previous) => {
       // Os outros seguem na ordem; o vizinho passa a ser o ativo.
       const remaining = previous.otherModules;
@@ -639,11 +701,16 @@ export function FurnitureBuilder() {
   }
 
   async function handleOpenProject(id: string) {
+    if (!(await finishCurrent())) return;
     setSaving(true);
     setSaveError(null);
     try {
       const loaded = await loadProject(id);
+      projectIdRef.current = loaded.id;
       setProjectId(loaded.id);
+      setStage(loaded.stage);
+      setSavedValues(null);
+      setSavedAt(null);
       setProjectName(loaded.name);
       setClientName(loaded.clientName ?? '');
       setProfitMarginPercent(loaded.profitMarginPercent);
@@ -1002,13 +1069,20 @@ export function FurnitureBuilder() {
   // Persistência
   // -------------------------------------------------------------------------
 
+  /** Um salvamento por vez: dois juntos criariam o projeto novo em dobro. */
+  function persistProject(): Promise<string> {
+    const run = saveQueue.current.then(() => saveNow.current());
+    saveQueue.current = run.catch(() => undefined);
+    return run;
+  }
+
   /**
    * Salva e devolve o id do projeto. Publicar depende disso: o link do cliente
    * aponta para um projeto que precisa existir no banco.
    */
-  async function persistProject(): Promise<string> {
-    const result = await saveProject({
-      projectId,
+  async function writeProject(): Promise<string> {
+    const savedId = await saveProject({
+      projectId: projectIdRef.current,
       clientId: clientId !== null ? clientId : clientInDb ? null : undefined,
       grid: grid !== null ? grid : gridInDb ? null : undefined,
       name: projectName,
@@ -1016,7 +1090,8 @@ export function FurnitureBuilder() {
       furnitureType,
       module,
       structuralMaterialId,
-      profitMarginPercent,
+      // Já corrigida: o campo aceita "-" e números fora da faixa enquanto a pessoa digita.
+      profitMarginPercent: quote.budget.profitMarginPercent,
       totalCost: quote.total,
       pieces,
       extraModules:
@@ -1039,46 +1114,80 @@ export function FurnitureBuilder() {
     setClientInDb(clientId !== null);
     setGridInDb(grid !== null);
 
-    setProjectId(result.projectId);
+    dirtyRef.current = false;
+    failedValues.current = null;
+    setSavedValues(values);
     setSavedAt(new Date().toISOString());
-    // Aqui, e não no botão Salvar: publicar o link também cria projeto e gasta o teste grátis.
-    reloadSubscription();
-
-    // As fotos que subiram ganharam caminho no Storage; guardar isso evita
-    // reenviar a mesma imagem no próximo salvamento.
-    const changed = result.scenes.some(
-      (scene, index) =>
-        scene.photo?.storagePath !== scenes[index]?.photo?.storagePath ||
-        scene.aiImage?.storagePath !== scenes[index]?.aiImage?.storagePath,
-    );
-    if (changed) {
-      commit((previous) => ({ ...previous, scenes: result.scenes }), 'salvar projeto');
+    setSaveError(null);
+    if (projectIdRef.current === null) {
+      projectIdRef.current = savedId;
+      setProjectId(savedId);
+      // Aqui, e não no botão Salvar: publicar o link também cria projeto e gasta o teste grátis.
+      reloadSubscription();
     }
-
-    return result.projectId;
+    return savedId;
   }
 
-  async function handleSaveProject() {
+  /** `auto`: não abre janela por cima de quem está trabalhando; só mostra o aviso. */
+  async function handleSaveProject(auto = false): Promise<boolean> {
     setSaving(true);
-    setSaveError(null);
     try {
       await persistProject();
+      return true;
     } catch (cause) {
+      failedValues.current = values;
       const limit = cause instanceof Error && isProjectLimitError(cause);
-      if (limit) setShowPlans(true);
+      if (limit && !auto) setShowPlans(true);
       setSaveError(
         limit
           ? subscription.plan === 'gratis'
             ? 'Seu teste grátis acabou (3 projetos). Assine um plano para salvar novos projetos.'
             : `Seu plano ${PLAN_DEFS[subscription.plan].name} chegou no limite de projetos salvos. Apague um projeto ou assine um plano com mais espaço.`
-          : cause instanceof Error
-            ? cause.message
-            : 'Falha ao salvar.',
+          : cause instanceof Error && /fetch|network|load failed/i.test(cause.message)
+            ? 'Sem conexão: as últimas alterações ainda não foram salvas. Vamos tentar de novo quando a internet voltar.'
+            : `Não foi possível salvar.${cause instanceof Error ? ` ${cause.message}` : ''}`,
       );
+      return false;
     } finally {
       setSaving(false);
     }
   }
+
+  useEffect(() => {
+    saveNow.current = writeProject;
+    dirtyRef.current = dirty;
+  });
+
+  // Projeto recém-aberto: o que está na tela vira a referência do que está salvo.
+  useEffect(() => {
+    if (savedValues === null) setSavedValues(values);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedValues]);
+
+  // Salva sozinho pouco depois da última alteração; projeto recém-criado e saída do editor, na hora.
+  // Se falhou, só tenta de novo quando algo mudar, a internet voltar ou no botão.
+  useEffect(() => {
+    if (!dirty || !autosaves || saving || screen === 'abertura') return undefined;
+    if (failedValues.current && sameValues(failedValues.current, values)) {
+      const retry = () => void handleSaveProject(true);
+      window.addEventListener('online', retry);
+      return () => window.removeEventListener('online', retry);
+    }
+    const timer = window.setTimeout(
+      () => void handleSaveProject(true),
+      projectId !== null && screen === 'editor' ? AUTOSAVE_DELAY_MS : 0,
+    );
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...values, dirty, autosaves, saving, screen, projectId]);
+
+  // Fechar a aba com alteração pendente: o navegador pergunta antes.
+  useEffect(() => {
+    if (!dirty || !isSupabaseConfigured) return undefined;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
 
   async function handleSaveBusiness(next: BusinessInfo) {
     await saveBusinessProfile(next);
@@ -1120,7 +1229,7 @@ export function FurnitureBuilder() {
         <HomeScreen
           draftName={pieces.length > 0 || projectId ? projectName : null}
           onContinueDraft={() => setScreen('editor')}
-          onNew={handleNewProject}
+          onNew={() => void handleNewProject()}
           onOpen={(id) => void handleOpenProject(id)}
           onOpenSettings={setSettingsTab}
           onOpenPlans={() => setShowPlans(true)}
@@ -1130,14 +1239,21 @@ export function FurnitureBuilder() {
           onLimit={() => setShowPlans(true)}
           onDuplicated={reloadSubscription}
           onRenamed={(id, name) => {
-            if (id === projectId) setProjectName(name);
+            if (id !== projectIdRef.current) return;
+            setProjectName(name);
+            // O nome novo já está no banco; não conta como alteração pendente.
+            if (!dirty) setSavedValues(null);
           }}
           onDeleted={(id) => {
             // O projeto aberto na memória não existe mais: sem isto, salvar daria erro.
-            if (id !== projectId) return;
-            reset(() => INITIAL_PROJECT, 'projeto excluído');
-            setProjectId(null);
+            if (id === projectIdRef.current) clearProject();
           }}
+          onStageChanged={(id, next) => {
+            if (id === projectIdRef.current) setStage(next);
+          }}
+          savedAt={savedAt}
+          draftUnsaved={dirty && isSupabaseConfigured}
+          notice={saveError}
         />
         {settingsDialog}
         {plansDialog}
@@ -1162,6 +1278,13 @@ export function FurnitureBuilder() {
         initialModule={module}
         initialMaterialId={structuralMaterialId || defaultMaterialId}
         initialStyle={openedFromEditor ? style : undefined}
+        createNote={
+          projectId !== null || addingModule || openedFromEditor || !session || subscription.plan !== 'gratis' || subscription.trialUsed === null
+            ? undefined
+            : subscription.trialUsed < TRIAL_PROJECTS
+              ? `Este será o projeto ${subscription.trialUsed + 1} de ${TRIAL_PROJECTS} do seu teste grátis.`
+              : 'Seu teste grátis acabou: dá para montar este projeto, mas não para salvar.'
+        }
         canCancel
         onCancel={() => {
           setAddingModule(false);
@@ -1257,10 +1380,26 @@ export function FurnitureBuilder() {
               type="button"
               onClick={() => void handleSaveProject()}
               disabled={saving}
-              title={savedAt ? `Salvo às ${new Date(savedAt).toLocaleTimeString('pt-BR')}` : undefined}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+              title={
+                savedAt
+                  ? `Salvo às ${new Date(savedAt).toLocaleTimeString('pt-BR')}`
+                  : autosaves
+                    ? 'O projeto é salvo sozinho a cada alteração'
+                    : undefined
+              }
+              className={`rounded-md border px-3 py-1.5 text-xs font-semibold disabled:opacity-60 ${
+                dirty && (!autosaves || saveError)
+                  ? 'border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                  : 'border-slate-300 text-slate-800 hover:bg-slate-50'
+              }`}
             >
-              {saving ? 'Salvando…' : savedAt ? 'Salvo ✓' : 'Salvar'}
+              {saving || (dirty && autosaves && !saveError)
+                ? 'Salvando…'
+                : dirty
+                  ? 'Não salvo · Salvar'
+                  : projectId
+                    ? 'Salvo ✓'
+                    : 'Salvar'}
             </button>
           ) : null}
           <HelpButton topic={step} />
@@ -1290,6 +1429,13 @@ export function FurnitureBuilder() {
 
       {saveError ? (
         <p className="border-b border-red-200 bg-red-50 px-5 py-1.5 text-xs text-red-700">{saveError}</p>
+      ) : null}
+
+      {dirty && isSettled(stage) ? (
+        <p className="border-b border-amber-200 bg-amber-50 px-5 py-1.5 text-xs text-amber-800 max-md:px-3">
+          Este projeto está como {stage}, por isso não salva sozinho. Se você salvar, o valor passa a ser{' '}
+          {formatCurrency(quote.total)}.
+        </p>
       ) : null}
 
       {offColor && step !== 'precos' ? (

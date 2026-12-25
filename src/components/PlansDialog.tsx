@@ -17,6 +17,7 @@ import {
   formatBRL,
   priceForPeriod,
 } from '../lib/plans';
+import { askConfirm } from '../lib/ask';
 import type { BillingPeriodMonths, PlanId } from '../lib/plans';
 import { cancelSubscription, startCheckout } from '../lib/subscription';
 import type { SubscriptionState } from '../lib/subscription';
@@ -109,7 +110,13 @@ export function PlansDialog({ subscription, onClose, onChanged }: PlansDialogPro
   }
 
   async function handleCancel() {
-    if (!window.confirm('Cancelar a assinatura? Ela continua valendo até o fim do período já pago.')) return;
+    const sure = await askConfirm({
+      title: 'Cancelar a assinatura?',
+      body: 'Ela continua valendo até o fim do período já pago.',
+      action: 'Cancelar assinatura',
+      danger: true,
+    });
+    if (!sure) return;
     setError(null);
     setCanceling(true);
     try {

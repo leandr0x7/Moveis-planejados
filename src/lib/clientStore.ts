@@ -17,6 +17,11 @@ export const STAGES: { id: ProjectStage; label: string; badge: string }[] = [
   { id: 'perdido', label: 'Perdido', badge: 'bg-red-100 text-red-700' },
 ];
 
+/** Venda encerrada: o valor combinado não muda sozinho quando o catálogo muda. */
+export function isSettled(stage: ProjectStage | null): boolean {
+  return stage === 'fechado' || stage === 'perdido';
+}
+
 export function isStage(value: unknown): value is ProjectStage {
   return STAGES.some((stage) => stage.id === value);
 }

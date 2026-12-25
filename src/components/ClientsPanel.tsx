@@ -8,6 +8,7 @@ import {
   updateClientRecord,
 } from '../lib/clientStore';
 import type { ClientInput, ClientRecord } from '../lib/clientStore';
+import { askConfirm } from '../lib/ask';
 import { formatCurrency, matchesSearch } from '../lib/format';
 import type { ProjectSummary } from '../lib/projectStorage';
 
@@ -65,7 +66,13 @@ export function ClientsPanel({
   }
 
   async function handleDelete(client: ClientRecord) {
-    if (!window.confirm(`Remover ${client.name}? Os projetos dele continuam salvos.`)) return;
+    const sure = await askConfirm({
+      title: `Remover ${client.name}?`,
+      body: 'Os projetos dele continuam salvos.',
+      action: 'Remover',
+      danger: true,
+    });
+    if (!sure) return;
     try {
       await deleteClientRecord(client.id);
       await reload();

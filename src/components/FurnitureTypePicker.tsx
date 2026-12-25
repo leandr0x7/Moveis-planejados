@@ -48,6 +48,8 @@ export interface ProjectSetup {
 interface FurnitureTypePickerProps {
   /** A tela está adicionando um módulo a um projeto que já existe. */
   addingModule?: boolean;
+  /** Aviso junto do botão de criar (ex.: quantos projetos do teste grátis restam). */
+  createNote?: string;
   /** Monta a estrutura exata do desenho enviado (por grade), em vez de escolher um modelo pronto. */
   onBuildFromDrawing?: (imageDataUrl: string) => void;
   materials: Material[];
@@ -71,6 +73,7 @@ type PreviewTab = 'referencia' | '3d' | 'imagem';
 
 export function FurnitureTypePicker({
   addingModule = false,
+  createNote,
   onBuildFromDrawing,
   materials,
   initialProjectName,
@@ -602,6 +605,7 @@ export function FurnitureTypePicker({
             </ul>
           ) : null}
 
+          {createNote ? <p className="text-center text-xs text-slate-500">{createNote}</p> : null}
           <button
             type="submit"
             className="w-full rounded-xl bg-slate-900 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-700 max-lg:fixed max-lg:inset-x-4 max-lg:bottom-4 max-lg:z-20 max-lg:w-auto max-lg:shadow-lg"

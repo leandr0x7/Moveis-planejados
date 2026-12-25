@@ -11,6 +11,7 @@ import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { generateProposalText } from '../lib/ai';
 import { describeFurnitureForAi } from '../lib/aiRender';
 import { computeAssembly3D } from '../lib/assembly3d';
+import { askConfirm } from '../lib/ask';
 import { formatDate } from '../lib/format';
 import { shareUrlFor } from '../lib/presentation';
 import { listActiveShares, publishPresentation, revokeShare, setSharePortfolio } from '../lib/projectStorage';
@@ -140,6 +141,8 @@ export function ApresentacaoWorkspace({
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [shares, setShares] = useState<ActiveShare[]>([]);
+  const [revoked, setRevoked] = useState(false);
+  const [sharesLoaded, setSharesLoaded] = useState(false);
   const [introBusy, setIntroBusy] = useState(false);
   const [introSource, setIntroSource] = useState<'ia' | 'modelo' | null>(null);
 
@@ -149,7 +152,9 @@ export function ApresentacaoWorkspace({
     let cancelled = false;
     listActiveShares(projectId)
       .then((rows) => {
-        if (!cancelled) setShares(rows);
+        if (cancelled) return;
+        setShares(rows);
+        setSharesLoaded(true);
       })
       .catch(() => undefined);
     return () => {
@@ -159,11 +164,18 @@ export function ApresentacaoWorkspace({
   }, [projectId]);
 
   async function handleRevoke(token: string) {
-    if (!window.confirm('Despublicar este link? O cliente não consegue mais abrir a proposta por ele.')) return;
+    const sure = await askConfirm({
+      title: 'Despublicar este link?',
+      body: 'O cliente não consegue mais abrir a proposta por ele.',
+      action: 'Despublicar',
+      danger: true,
+    });
+    if (!sure) return;
     setError(null);
     try {
       await revokeShare(token);
       setShares((current) => current.filter((share) => share.token !== token));
+      setRevoked(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível despublicar.');
     }
@@ -263,6 +275,7 @@ export function ApresentacaoWorkspace({
       });
 
       const created: ActiveShare = { token: result.token, createdAt: new Date().toISOString(), inPortfolio: false };
+      setRevoked(false);
       setShares((current) => [created, ...current.filter((share) => share.token !== created.token)]);
       setStatus(null);
     } catch (cause) {
@@ -427,6 +440,14 @@ export function ApresentacaoWorkspace({
 
       {status ? <p className="rounded-md bg-blue-50 px-3 py-2 text-xs text-blue-700">{status}</p> : null}
       {error ? <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p> : null}
+      {revoked ? (
+        <p role="status" className="rounded-md bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700">
+          Link despublicado: quem abrir não vê mais a proposta.
+        </p>
+      ) : null}
+      {onPersistProject && (projectId === null || sharesLoaded) && shares.length === 0 && !revoked ? (
+        <p className="rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-600">Não publicado: nenhum link desta proposta está no ar.</p>
+      ) : null}
       {shares.length > 0 ? (
         <div className="space-y-1.5 rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
           <p className="font-medium">

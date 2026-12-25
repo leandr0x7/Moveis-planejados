@@ -5,6 +5,7 @@
  * marcenaria) é um botão daqui ou do topo do editor.
  */
 import { useEffect, useMemo, useState } from 'react';
+import { askConfirm, askText } from '../lib/ask';
 import { signOut } from '../lib/auth';
 import { formatCurrency, formatDate, matchesSearch } from '../lib/format';
 import { getFurnitureType } from '../lib/furnitureTypes';
@@ -19,7 +20,7 @@ import {
 } from '../lib/projectStorage';
 import { currentTotal } from '../lib/projectTotal';
 import type { UnreadResponse } from '../lib/projectStorage';
-import { STAGES } from '../lib/clientStore';
+import { STAGES, isSettled } from '../lib/clientStore';
 import type { ProjectStage } from '../lib/clientStore';
 import { AgendaPanel } from './AgendaPanel';
 import { ClientsPanel } from './ClientsPanel';
@@ -50,6 +51,13 @@ interface HomeScreenProps {
   onDuplicated: () => void;
   onRenamed: (projectId: string, name: string) => void;
   onDeleted: (projectId: string) => void;
+  onStageChanged: (projectId: string, stage: ProjectStage) => void;
+  /** Muda a cada salvamento: a grade recarrega e o projeto novo aparece. */
+  savedAt: string | null;
+  /** O projeto em andamento tem alteração que ainda não foi para o banco. */
+  draftUnsaved: boolean;
+  /** Falha ao salvar ou ao abrir um projeto. */
+  notice: string | null;
 }
 
 type HomeTab = 'projetos' | 'clientes' | 'agenda' | 'financeiro';
@@ -75,6 +83,10 @@ export function HomeScreen({
   onDuplicated,
   onRenamed,
   onDeleted,
+  onStageChanged,
+  savedAt,
+  draftUnsaved,
+  notice,
 }: HomeScreenProps) {
   const trialUsed = Math.min(subscription.trialUsed ?? 0, TRIAL_PROJECTS);
   const trialLeft = TRIAL_PROJECTS - trialUsed;
@@ -84,7 +96,7 @@ export function HomeScreen({
   const projects = useMemo(
     () =>
       saved.map((project) =>
-        project.pricing && project.stage !== 'fechado' && project.stage !== 'perdido'
+        project.pricing && !isSettled(project.stage)
           ? { ...project, totalCost: currentTotal(project.pricing, materials, hardware) ?? project.totalCost }
           : project,
       ),
@@ -96,6 +108,7 @@ export function HomeScreen({
   const [query, setQuery] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
   const [stageFilter, setStageFilter] = useState<ProjectStage | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
@@ -136,6 +149,7 @@ export function HomeScreen({
     setProjects((current) => current.map((project) => (project.id === id ? { ...project, stage } : project)));
     try {
       await setProjectStage(id, stage);
+      onStageChanged(id, stage);
     } catch (cause) {
       setProjects(previous);
       setError(cause instanceof Error ? cause.message : 'Não foi possível mudar a etapa.');
@@ -158,13 +172,15 @@ export function HomeScreen({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [savedAt]);
 
-  async function runAction(id: string, action: () => Promise<void>) {
+  async function runAction(id: string, success: string, action: () => Promise<void>) {
     setBusyId(id);
     setActionError(null);
+    setDone(null);
     try {
       await action();
+      setDone(success);
     } catch (cause) {
       if (cause instanceof Error && isProjectLimitError(cause)) {
         onLimit();
@@ -175,33 +191,42 @@ export function HomeScreen({
     }
   }
 
-  function handleRename(project: ProjectSummary) {
-    const name = window.prompt('Novo nome do projeto', project.name)?.trim();
+  async function handleRename(project: ProjectSummary) {
+    const name = await askText({ title: 'Novo nome do projeto', action: 'Renomear' }, project.name);
     if (!name || name === project.name) return;
-    void runAction(project.id, async () => {
+    await runAction(project.id, `Projeto renomeado para "${name}".`, async () => {
       await renameProject(project.id, name);
       setProjects((current) => current.map((item) => (item.id === project.id ? { ...item, name } : item)));
       onRenamed(project.id, name);
     });
   }
 
-  function handleDuplicate(project: ProjectSummary) {
+  async function handleDuplicate(project: ProjectSummary) {
     if (
       subscription.plan === 'gratis' &&
-      !window.confirm(`Duplicar "${project.name}"? A cópia conta como mais um projeto do teste grátis.`)
+      !(await askConfirm({
+        title: `Duplicar "${project.name}"?`,
+        body: 'A cópia conta como mais um projeto do teste grátis.',
+        action: 'Duplicar',
+      }))
     )
       return;
-    void runAction(project.id, async () => {
+    await runAction(project.id, `Cópia de "${project.name}" criada.`, async () => {
       await duplicateProject(project.id, project.totalCost);
       setProjects(await listProjects());
       onDuplicated();
     });
   }
 
-  function handleDelete(project: ProjectSummary) {
-    const warning = `Excluir "${project.name}" de vez? As peças, os ambientes, a agenda, os pagamentos e o link do cliente vão junto. Não dá para desfazer.`;
-    if (!window.confirm(warning)) return;
-    void runAction(project.id, async () => {
+  async function handleDelete(project: ProjectSummary) {
+    const sure = await askConfirm({
+      title: `Excluir "${project.name}"?`,
+      body: 'As peças, os ambientes, a agenda, os pagamentos e o link do cliente vão junto. Não dá para desfazer.',
+      action: 'Excluir',
+      danger: true,
+    });
+    if (!sure) return;
+    await runAction(project.id, `"${project.name}" foi excluído.`, async () => {
       await deleteProject(project.id);
       setProjects((current) => current.filter((item) => item.id !== project.id));
       onDeleted(project.id);
@@ -443,6 +468,10 @@ export function HomeScreen({
           </button>
         ) : null}
 
+        {notice ? (
+          <p role="alert" className="mt-6 rounded-xl border border-red-200 bg-red-50 px-5 py-3 text-sm text-red-700">{notice}</p>
+        ) : null}
+
         {draftName ? (
           <button
             type="button"
@@ -450,8 +479,8 @@ export function HomeScreen({
             className="mt-6 flex w-full items-center justify-between rounded-xl border border-blue-200 bg-blue-50 px-5 py-4 text-left transition hover:bg-blue-100"
           >
             <span>
-              <span className="block text-xs font-medium uppercase tracking-wide text-blue-700">
-                Em andamento
+              <span className={`block text-xs font-medium uppercase tracking-wide ${draftUnsaved ? 'text-amber-700' : 'text-blue-700'}`}>
+                {draftUnsaved ? 'Em andamento · alterações não salvas' : 'Em andamento'}
               </span>
               <span className="block text-base font-semibold text-slate-900">{draftName}</span>
             </span>
@@ -519,7 +548,8 @@ export function HomeScreen({
 
         {loading ? <p className="mt-8 text-sm text-slate-400">Carregando projetos…</p> : null}
         {error ? <p className="mt-8 text-sm text-red-600">{error}</p> : null}
-        {actionError ? <p className="mt-4 text-sm text-red-600">{actionError}</p> : null}
+        {actionError ? <p role="alert" className="mt-4 text-sm text-red-600">{actionError}</p> : null}
+        {done ? <p role="status" className="mt-4 text-sm text-emerald-700">{done}</p> : null}
         {tab === 'projetos' && projects.length > 0 && shownProjects.length === 0 ? (
           <p className="mt-6 text-sm text-slate-500">Nenhum projeto encontrado.</p>
         ) : null}
@@ -581,13 +611,13 @@ export function HomeScreen({
                     ))}
                   </select>
                   <div className="flex gap-2.5 text-xs font-medium text-slate-500 [&>button:disabled]:opacity-40">
-                    <button type="button" disabled={busyId !== null} onClick={() => handleRename(project)} className="hover:text-slate-900">
+                    <button type="button" disabled={busyId !== null} onClick={() => void handleRename(project)} className="hover:text-slate-900">
                       Renomear
                     </button>
-                    <button type="button" disabled={busyId !== null} onClick={() => handleDuplicate(project)} className="hover:text-slate-900">
+                    <button type="button" disabled={busyId !== null} onClick={() => void handleDuplicate(project)} className="hover:text-slate-900">
                       {busyId === project.id ? 'Aguarde…' : 'Duplicar'}
                     </button>
-                    <button type="button" disabled={busyId !== null} onClick={() => handleDelete(project)} className="text-red-500 hover:text-red-700">
+                    <button type="button" disabled={busyId !== null} onClick={() => void handleDelete(project)} className="text-red-500 hover:text-red-700">
                       Excluir
                     </button>
                   </div>

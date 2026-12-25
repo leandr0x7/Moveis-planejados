@@ -84,14 +84,9 @@ export interface SaveProjectParams {
   style: FurnitureStyle;
 }
 
-export interface SaveProjectResult {
-  projectId: string;
-  /** Ambientes com o caminho da foto já preenchido, para não reenviar depois. */
-  scenes: AmbienteScene[];
-}
-
 export interface LoadedProject {
   id: string;
+  stage: ProjectStage;
   name: string;
   clientName: string | null;
   furnitureType: FurnitureTypeId;
@@ -233,7 +228,10 @@ export async function listProjects(): Promise<ProjectSummary[]> {
   }));
 }
 
-export async function saveProject(params: SaveProjectParams): Promise<SaveProjectResult> {
+/** Imagens já enviadas nesta sessão (dataURL → caminho no bucket). */
+const uploadedPaths = new Map<string, string>();
+
+export async function saveProject(params: SaveProjectParams): Promise<string> {
   const db = client();
   const userId = await requireUserId();
 
@@ -282,101 +280,92 @@ export async function saveProject(params: SaveProjectParams): Promise<SaveProjec
 
   const resolvedProjectId = projectId;
 
-  // Reescreve os filhos.
-  const removals = await Promise.all([
-    db.from('project_components').delete().eq('project_id', resolvedProjectId),
-    db.from('project_hardware').delete().eq('project_id', resolvedProjectId),
-    db.from('project_scenes').delete().eq('project_id', resolvedProjectId),
+  // As fotos e as imagens de IA vão para o bucket privado; cada uma só sobe uma vez.
+  const upload = async (image: { url: string; storagePath: string | null } | null | undefined, name: string, title: string) => {
+    if (!image) return null;
+    if (image.storagePath) return image.storagePath;
+    const known = uploadedPaths.get(image.url);
+    if (known?.startsWith(`${userId}/`)) return known;
+    if (!image.url.startsWith('data:')) return null;
+    // Nome único: trocar a foto e desfazer não pode encontrar o arquivo antigo sobrescrito.
+    // ponytail: a foto trocada fica no bucket; limpar órfãs se o espaço pesar.
+    const path = `${userId}/${resolvedProjectId}/${name}-${Date.now()}.jpg`;
+    const { error } = await db.storage
+      .from('ambientes')
+      .upload(path, dataUrlToBlob(image.url), { contentType: 'image/jpeg', upsert: true });
+    if (error) throw new Error(`Falha ao enviar a imagem de "${title}": ${error.message}`);
+    uploadedPaths.set(image.url, path);
+    return path;
+  };
+
+  const sceneRows: Row[] = [];
+  for (const [index, scene] of params.scenes.entries()) {
+    sceneRows.push({
+      project_id: resolvedProjectId,
+      position: index,
+      title: scene.title,
+      note: scene.note,
+      photo_path: await upload(scene.photo, scene.id, scene.title),
+      photo_width_px: scene.photo?.width_px ?? null,
+      photo_height_px: scene.photo?.height_px ?? null,
+      camera: scene.camera,
+      placement: scene.placement,
+      lighting: scene.lighting,
+      room: scene.room ?? null,
+      ai_image_path: await upload(scene.aiImage, `${scene.id}-ia`, scene.title),
+      ai_image_use: scene.aiImage?.use ?? true,
+      ai_image_style: scene.aiImage?.style ?? null,
+    });
+  }
+
+  // Grava o novo ANTES de apagar o antigo. O salvamento é automático e frequente: se a
+  // internet cair ou a aba fechar no meio, pode sobrar linha (o próximo salvamento limpa),
+  // mas nunca faltar peça.
+  const tables = ['project_components', 'project_hardware', 'project_scenes'] as const;
+  const before = await Promise.all(tables.map((table) => db.from(table).select('id').eq('project_id', resolvedProjectId)));
+  for (const response of before) if (response.error) throw new Error(response.error.message);
+
+  const writes = await Promise.all([
+    params.pieces.length === 0
+      ? null
+      : db.from('project_components').upsert(
+          params.pieces.map((piece) => ({
+            id: piece.id,
+            project_id: resolvedProjectId,
+            name: piece.name,
+            role: piece.role,
+            width_mm: piece.width_mm,
+            height_mm: piece.height_mm,
+            depth_mm: piece.depth_mm,
+            material_id: piece.material_id,
+            quantity: piece.quantity,
+            unit_price: piece.unit_price ?? null,
+          })),
+        ),
+    params.hardwareSelections.length === 0
+      ? null
+      : db.from('project_hardware').insert(
+          params.hardwareSelections.map((selection) => ({
+            project_id: resolvedProjectId,
+            hardware_id: selection.hardware_id,
+            quantity: selection.quantity,
+          })),
+        ),
+    sceneRows.length === 0 ? null : db.from('project_scenes').insert(sceneRows),
   ]);
-  for (const removal of removals) {
-    if (removal.error) throw new Error(removal.error.message);
-  }
+  for (const write of writes) if (write?.error) throw new Error(write.error.message);
 
-  if (params.pieces.length > 0) {
-    const { error } = await db.from('project_components').insert(
-      params.pieces.map((piece) => ({
-        id: piece.id,
-        project_id: resolvedProjectId,
-        name: piece.name,
-        role: piece.role,
-        width_mm: piece.width_mm,
-        height_mm: piece.height_mm,
-        depth_mm: piece.depth_mm,
-        material_id: piece.material_id,
-        quantity: piece.quantity,
-        unit_price: piece.unit_price ?? null,
-      })),
-    );
-    if (error) throw new Error(error.message);
-  }
-
-  if (params.hardwareSelections.length > 0) {
-    const { error } = await db.from('project_hardware').insert(
-      params.hardwareSelections.map((selection) => ({
-        project_id: resolvedProjectId,
-        hardware_id: selection.hardware_id,
-        quantity: selection.quantity,
-      })),
-    );
-    if (error) throw new Error(error.message);
-  }
-
-  // As fotos e as imagens de IA vão para o bucket privado; só sobem uma vez.
-  const scenesWithPaths: AmbienteScene[] = [];
-  for (const scene of params.scenes) {
-    let next = scene;
-
-    if (scene.photo && !scene.photo.storagePath) {
-      const path = `${userId}/${resolvedProjectId}/${scene.id}.jpg`;
-      const { error } = await db.storage
-        .from('ambientes')
-        .upload(path, dataUrlToBlob(scene.photo.url), {
-          contentType: 'image/jpeg',
-          upsert: true,
-        });
-      if (error) throw new Error(`Falha ao enviar a foto de "${scene.title}": ${error.message}`);
-      next = { ...next, photo: { ...scene.photo, storagePath: path } };
+  const kept = new Set(params.pieces.map((piece) => piece.id));
+  for (const [index, table] of tables.entries()) {
+    const stale = (before[index].data ?? []).map((row) => row.id as string).filter((id) => !kept.has(id));
+    // Em lotes: a lista de ids vai na URL.
+    for (let at = 0; at < stale.length; at += 100) {
+      const { error } = await db.from(table).delete().in('id', stale.slice(at, at + 100));
+      if (error) throw new Error(error.message);
     }
-
-    // Só sobe a imagem de IA recém-gerada (dataURL); a já gravada tem caminho.
-    if (scene.aiImage && !scene.aiImage.storagePath && scene.aiImage.url.startsWith('data:')) {
-      const path = `${userId}/${resolvedProjectId}/${scene.id}-ia.jpg`;
-      const { error } = await db.storage
-        .from('ambientes')
-        .upload(path, dataUrlToBlob(scene.aiImage.url), {
-          contentType: 'image/jpeg',
-          upsert: true,
-        });
-      if (error) throw new Error(`Falha ao enviar a imagem de IA de "${scene.title}": ${error.message}`);
-      next = { ...next, aiImage: { ...scene.aiImage, storagePath: path } };
-    }
-
-    scenesWithPaths.push(next);
   }
 
-  if (scenesWithPaths.length > 0) {
-    const { error } = await db.from('project_scenes').insert(
-      scenesWithPaths.map((scene, index) => ({
-        project_id: resolvedProjectId,
-        position: index,
-        title: scene.title,
-        note: scene.note,
-        photo_path: scene.photo?.storagePath ?? null,
-        photo_width_px: scene.photo?.width_px ?? null,
-        photo_height_px: scene.photo?.height_px ?? null,
-        camera: scene.camera,
-        placement: scene.placement,
-        lighting: scene.lighting,
-        room: scene.room ?? null,
-        ai_image_path: scene.aiImage?.storagePath ?? null,
-        ai_image_use: scene.aiImage?.use ?? true,
-        ai_image_style: scene.aiImage?.style ?? null,
-      })),
-    );
-    if (error) throw new Error(error.message);
-  }
-
-  return { projectId: resolvedProjectId, scenes: scenesWithPaths };
+  return resolvedProjectId;
 }
 
 export async function loadProject(projectId: string): Promise<LoadedProject> {
@@ -447,6 +436,7 @@ export async function loadProject(projectId: string): Promise<LoadedProject> {
 
   return {
     id: project.id as string,
+    stage: isStage(project.stage) ? project.stage : 'rascunho',
     name: project.name as string,
     clientName: (project.client_name as string | null) ?? null,
     furnitureType: project.furniture_type as FurnitureTypeId,
@@ -475,7 +465,7 @@ export async function loadProject(projectId: string): Promise<LoadedProject> {
 /** Copia o projeto inteiro (menos agenda, pagamentos e links) e devolve o id da cópia. */
 export async function duplicateProject(projectId: string, totalCost: number): Promise<string> {
   const source = await loadProject(projectId);
-  const result = await saveProject({
+  return saveProject({
     ...source,
     ...cloneParts(source),
     projectId: null,
@@ -488,7 +478,6 @@ export async function duplicateProject(projectId: string, totalCost: number): Pr
       : undefined,
     style: normalizeStyle(source.style, getFurnitureType(source.furnitureType).defaultStyle),
   });
-  return result.projectId;
 }
 
 export async function renameProject(projectId: string, name: string): Promise<void> {
