@@ -24,7 +24,7 @@ import {
   snapDragPosition,
 } from '../src/lib/assembly';
 import { computeAssembly3D, explodeOffsetMm, toScenePoint } from '../src/lib/assembly3d';
-import { FURNITURE_TYPES, buildTemplatePieces, getFurnitureType } from '../src/lib/furnitureTypes';
+import { FURNITURE_TYPES, buildTemplatePieces, getFurnitureType, maxShelfSpanMm, plannedDividers } from '../src/lib/furnitureTypes';
 import { computeCompartments, itemsForCompartment, makeRandom, seedFromText } from '../src/lib/decor';
 import { finishFromMaterial, furnitureLiftM, normalizeStyle } from '../src/lib/finishes';
 import { computeHandleLayout } from '../src/lib/handleLayout';
@@ -646,7 +646,10 @@ check('giro de 90° troca largura e profundidade', footprintMm(2000, 900, 90), {
 // ===========================================================================
 const t18 = 18;
 
-// Todo modelo gera peças que encaixam sem nenhum aviso e cabem no módulo.
+// Todo modelo gera peças que encaixam sem nenhum aviso e cabem no módulo. O alerta
+// de porta larga é do desenho do modelo (medida e nº de portas), conferido à parte.
+const isWideDoor = (message: string) => /^Porta.*mm de largura \(limite/.test(message);
+const wideDoorTypes: string[] = [];
 for (const type of FURNITURE_TYPES.filter((item) => item.id !== 'personalizado')) {
   const typePieces: FurniturePiece[] = buildTemplatePieces(type.id, type.defaultModule, t18).map(
     (piece, index) => ({ ...piece, id: type.id + '-' + index, material_id: MATERIAL.id }),
@@ -656,7 +659,8 @@ for (const type of FURNITURE_TYPES.filter((item) => item.id !== 'personalizado')
     thicknessMm: t18,
     layout: type.layout,
   });
-  check(type.id + ': montagem sem avisos nem erros', typeAssembly.warnings.map((w) => w.message), []);
+  if (typeAssembly.warnings.some((w) => isWideDoor(w.message))) wideDoorTypes.push(type.id);
+  check(type.id + ': montagem sem avisos nem erros', typeAssembly.warnings.map((w) => w.message).filter((m) => !isWideDoor(m)), []);
 
   const doorPlacements = typeAssembly.placements.filter((p) => p.role === 'porta');
   const m = type.defaultModule;
@@ -672,6 +676,11 @@ for (const type of FURNITURE_TYPES.filter((item) => item.id !== 'personalizado')
     check(type.id + ': folga das portas é simétrica', Math.abs(gapLeft - gapRight) < 1.01, true);
   }
 }
+
+check('modelos prontos com porta larga demais (alertam; ajustar o modelo tira daqui)', wideDoorTypes, [
+  'balcao_cozinha', 'rack_tv', 'aparador_sala', 'guarda_roupa_gavetao', 'ilha_cozinha',
+  'estante_home', 'rack_quarto', 'banco_bau_cama', 'armario_suspenso_escritorio', 'credenza',
+]);
 
 // Bloco de gavetas: embaixo (guarda-roupa) e em cima (balcão, buffet).
 const wardrobeType = getFurnitureType('guarda_roupa_gavetas');
@@ -746,7 +755,7 @@ check('puxador nunca passa de 42 cm', computeHandleLayout({
 const compartments = computeCompartments(computeAssembly3D(wardrobe, wardrobePieces));
 const compartmentsBottom = Math.max(...compartments.map((c) => c.y1));
 check('a decoração não entra no bloco de gavetas', compartmentsBottom <= drawerTop, true);
-check('só o vão de cima recebe roupas penduradas', compartments.filter((c) => c.isTopRow).length, 1);
+check('só a linha de cima recebe roupas penduradas', new Set(compartments.filter((c) => c.isTopRow).map((c) => c.y0)).size, 1);
 const hanging = itemsForCompartment('roupas', compartments[0], makeRandom(seedFromText('x')), 0);
 check('vão de cima tem varão', hanging.some((item) => item.type === 'rod'), true);
 const again = itemsForCompartment('roupas', compartments[0], makeRandom(seedFromText('x')), 0);
@@ -910,7 +919,8 @@ check('valor fora da tabela não vira plano nenhum', matchPlanFromCharge(12.34),
       id: `${type.id}-${index}`,
       material_id: MATERIAL.id,
     }));
-    const wanted = type.doors + type.drawers + type.shelves + type.dividers;
+    const dividers = plannedDividers(type, type.defaultModule, 15);
+    const wanted = type.doors + type.drawers + type.shelves * (dividers + 1) + dividers;
     const placed = computeAssembly(typePieces, type.defaultModule, [MATERIAL], { thicknessMm: 15, layout: type.layout });
     const errors = placed.warnings.filter((warning) => warning.severity === 'erro');
     const count = typePieces.filter((p) => ['porta', 'gaveta_frente', 'prateleira', 'divisoria'].includes(p.role)).reduce((n, p) => n + p.quantity, 0);
@@ -934,7 +944,7 @@ check('valor fora da tabela não vira plano nenhum', matchPlanFromCharge(12.34),
     fixedPositions: build.positions,
     quietUnplaced: true,
   });
-  check('grade: montagem sem avisos', gridAssembly.warnings.map((w) => w.message), []);
+  check('grade: só alerta as prateleiras de 980mm em 15mm', gridAssembly.warnings.map((w) => w.message.split(' sem apoio')[0]), ['Prateleira: 980mm']);
 
   // Colunas + divisórias fecham o vão interno.
   const interior = 3000 - 30;
@@ -979,7 +989,11 @@ check('valor fora da tabela não vira plano nenhum', matchPlanFromCharge(12.34),
       [MATERIAL],
       { thicknessMm: 15, fixedPositions: exampleBuild.positions, quietUnplaced: true },
     );
-    check(`grade: exemplo "${example.label}" sem erros nem avisos`, [exampleBuild.errors, exampleAssembly.warnings.map((w) => w.message)], [[], []]);
+    check(
+      `grade: exemplo "${example.label}" encaixa (só alertas de uso)`,
+      [exampleBuild.errors, exampleAssembly.warnings.map((w) => w.message).filter((m) => !/sem apoio|mm de largura \(limite/.test(m))],
+      [[], []],
+    );
   }
 
   // Leitura de desenho (frações da IA) → medidas → peças, sem erro e com a soma fechando.
@@ -996,6 +1010,47 @@ check('valor fora da tabela não vira plano nenhum', matchPlanFromCharge(12.34),
   check('desenho: as 4 gavetas da coluna 1 e a 1 da coluna 2 viram 5', drawingBuild.drawerCount, 5);
   check('desenho: última coluna e última célula ficam "auto"', [fromDrawing.columns[1].width_mm, fromDrawing.columns[0].cells[3].height_mm], [null, null]);
   check('grade: "auto" divide o resto e a soma fecha', resolveSizes(1000, [null, 400, null], 100, 'C').sizes.reduce((a, b) => a + b, 0), 1000);
+}
+
+// Medida inviável: alerta e divisória automática.
+{
+  const mat15 = { ...MATERIAL, thickness_mm: 15 };
+  const mount = (typeId: Parameters<typeof buildTemplatePieces>[0], dims: typeof module, edit = (list: FurniturePiece[]) => list) => {
+    const type = getFurnitureType(typeId);
+    const list = edit(buildTemplatePieces(typeId, dims, 15).map((piece, index) => ({ ...piece, id: `u${index}`, material_id: MATERIAL.id })));
+    return { list, ...computeAssembly(list, dims, [mat15], { thicknessMm: 15, layout: type.layout }) };
+  };
+  const messages = (result: { warnings: { message: string }[] }) => result.warnings.map((w) => w.message);
+  const balcao = { width_mm: 1800, height_mm: 870, depth_mm: 560 };
+
+  check('limite de vão: 15, 18 e 25mm', [15, 18, 25].map(maxShelfSpanMm), [900, 1030, 1320]);
+  // O caso do documento: balcão 1800×870×560, prateleira de 1770 e portas de 895.
+  const auto = mount('balcao_pia', balcao);
+  const shelf = auto.list.find((p) => p.role === 'prateleira');
+  check('balcão de 1800: ganha 1 divisória e a prateleira sai em 2 de 877', [auto.list.find((p) => p.role === 'divisoria')?.quantity, shelf?.quantity, shelf?.width_mm], [1, 2, 877]);
+  check('balcão de 1800: sobra só o alerta da porta de 895', messages(auto).map((m) => m.split(' (')[0]), ['Porta: 895mm de largura']);
+  const placed = auto.placements.filter((p) => p.role === 'prateleira');
+  const divider = auto.placements.find((p) => p.role === 'divisoria')!;
+  check('prateleiras ficam na mesma altura, uma de cada lado da divisória', [
+    placed[0].y_mm === placed[1].y_mm,
+    placed[0].x_mm + placed[0].frontWidth_mm <= divider.x_mm,
+    placed[1].x_mm >= divider.x_mm + divider.frontWidth_mm,
+  ], [true, true, true]);
+
+  // Projeto salvo antes: prateleira inteira, sem e com divisória inteira.
+  const whole = (list: FurniturePiece[]) => list.map((p) => (p.role === 'prateleira' ? { ...p, width_mm: 1770, quantity: 1 } : p));
+  const bare = mount('balcao_pia', balcao, (list) => whole(list).filter((p) => p.role !== 'divisoria'));
+  check('prateleira de 1770 sem divisória alerta e diz quantas faltam', messages(bare)[0], 'Prateleira: 1770mm sem apoio pode envergar (limite de 900mm em 15mm). Adicione 1 divisória ou use chapa mais grossa.');
+  check('prateleira inteira sobre a divisória não alerta', messages(mount('balcao_pia', balcao, whole)).filter((m) => m.startsWith('Prateleira')), []);
+
+  const three = mount('guarda_roupa_gavetas', getFurnitureType('guarda_roupa_gavetas').defaultModule);
+  const drawersTop = Math.min(...three.placements.filter((p) => p.role === 'gaveta_frente').map((p) => p.y_mm));
+  const uprights = three.placements.filter((p) => p.role === 'divisoria');
+  check('3 portas: 2 divisórias, alinhadas com as portas', uprights.length, 2);
+  check('divisória para no bloco de gavetas', uprights.every((p) => p.y_mm + p.frontHeight_mm <= drawersTop), true);
+  check('armário de 800 continua sem divisória', plannedDividers(getFurnitureType('armario_2_portas'), module, 15), 0);
+  const flap = getFurnitureType('aereo_basculante_cozinha');
+  check('porta basculante larga não alerta', messages(mount('aereo_basculante_cozinha', flap.defaultModule)), []);
 }
 
 // Fundo em chapa fina: material e espessura andam juntos.

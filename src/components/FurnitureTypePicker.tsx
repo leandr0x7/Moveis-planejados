@@ -125,7 +125,7 @@ export function FurnitureTypePicker({
   }, [furnitureType, module, thickness]);
 
   // Montagem 3D da prévia: as mesmas funções do editor, com peças provisórias.
-  const previewAssembly = useMemo(() => {
+  const previewResult = useMemo(() => {
     if (preview.length === 0) return null;
     const pieces: FurniturePiece[] = preview.map((piece, index) => ({
       ...withMaterial(piece, materials, materialId),
@@ -135,9 +135,10 @@ export function FurnitureTypePicker({
       thicknessMm: resolveStructuralThickness(pieces, materials, thickness),
       layout: selected.layout,
     });
-    return computeAssembly3D(assembly, pieces);
+    return { assembly3d: computeAssembly3D(assembly, pieces), warnings: assembly.warnings };
   }, [preview, module, materials, materialId, thickness, selected.layout]);
 
+  const addedDividers = (preview.find((piece) => piece.role === 'divisoria')?.quantity ?? 0) - selected.dividers;
   const totalPieces = preview.reduce((sum, piece) => sum + piece.quantity, 0);
   const familyTypes = getFamilyTypes(family);
 
@@ -441,7 +442,7 @@ export function FurnitureTypePicker({
                 <img src={refImage} alt="Sua referência" className="h-full w-full object-contain" />
               ) : previewTab === 'referencia' && selected.reference ? (
                 <img src={selected.reference} alt={selected.name} className="h-full w-full object-cover" />
-              ) : previewAssembly ? (
+              ) : previewResult ? (
                 <Suspense
                   fallback={
                     <div className="flex h-full items-center justify-center text-sm text-slate-500">
@@ -449,7 +450,7 @@ export function FurnitureTypePicker({
                     </div>
                   }
                 >
-                  <ModelPreview3D assembly3d={previewAssembly} style={style} furnitureType={furnitureType} />
+                  <ModelPreview3D assembly3d={previewResult.assembly3d} style={style} furnitureType={furnitureType} />
                 </Suspense>
               ) : (
                 <div className="flex h-full items-center justify-center px-6 text-center text-sm text-slate-500">
@@ -536,6 +537,19 @@ export function FurnitureTypePicker({
                 </option>
               ))}
             </select>
+
+            {previewResult && (addedDividers > 0 || previewResult.warnings.length > 0) ? (
+              <ul className="mt-3 space-y-1 rounded-md bg-amber-50 p-3 text-xs text-amber-800">
+                {addedDividers > 0 ? (
+                  <li>
+                    Incluímos {addedDividers} divisória{addedDividers > 1 ? 's' : ''} para a prateleira não envergar nesta largura.
+                  </li>
+                ) : null}
+                {previewResult.warnings.map((warning, index) => (
+                  <li key={index}>{warning.message}</li>
+                ))}
+              </ul>
+            ) : null}
 
             {preview.length > 0 ? (
               <details className="mt-4 rounded-lg bg-slate-50 px-3 py-2">

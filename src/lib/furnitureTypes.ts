@@ -70,6 +70,29 @@ export const DOOR_GAP_MM = 3;
 /** Recuo da prateleira em relação à profundidade do módulo, em mm. */
 export const SHELF_SETBACK_MM = 20;
 
+/**
+ * Limites de uso (não de encaixe): acima disso a peça cabe, mas dá problema.
+ * Regra prática para carga leve (~20 kg/m²); ajuste aqui se a oficina usar outra.
+ */
+const SHELF_SPAN_15MM_LIMIT_MM = 900;
+export const MAX_HINGED_DOOR_WIDTH_MM = 600;
+export const MAX_SLIDING_DOOR_WIDTH_MM = 1200;
+
+/** Maior vão de prateleira sem apoio. A flecha cresce com vão⁴/espessura³, daí o expoente. */
+export function maxShelfSpanMm(thicknessMm: number): number {
+  return Math.round((SHELF_SPAN_15MM_LIMIT_MM * (thicknessMm / 15) ** 0.75) / 10) * 10;
+}
+
+/** Quantas divisórias faltam para nenhum pedaço de um vão passar do limite. */
+export function dividersNeeded(spanMm: number, thicknessMm: number): number {
+  return Math.max(Math.ceil((spanMm + thicknessMm) / (maxShelfSpanMm(thicknessMm) + thicknessMm)) - 1, 0);
+}
+
+/** Largura de cada vão quando `dividers` divisórias repartem o interior por igual. */
+export function bayWidthMm(interiorWidthMm: number, thicknessMm: number, dividers: number): number {
+  return (interiorWidthMm - dividers * thicknessMm) / (dividers + 1);
+}
+
 /** Arredonda medidas para o milímetro inteiro (padrão de corte em marcenaria). */
 export function roundMm(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -2226,6 +2249,35 @@ export function frontSpecFor(type: FurnitureTypeDefinition): FrontSpec {
   };
 }
 
+/** Altura ocupada pelo bloco de gavetas encostado em cima ou embaixo (0 = sem bloco). */
+function drawerBankMm(spec: FrontSpec | undefined): number {
+  if (!spec?.layout.drawerAlign || !spec.drawerFrontMm) return 0;
+  return spec.drawerCount * (spec.drawerFrontMm + DOOR_GAP_MM);
+}
+
+/**
+ * Divisórias que o gerador usa: as do modelo, mais as que faltarem para a
+ * prateleira não envergar. Prefere a quantidade que alinha com as portas (com 3
+ * portas, 2 divisórias): é nela que a porta do meio prende a dobradiça.
+ */
+export function plannedDividers(
+  type: FurnitureTypeDefinition,
+  module: ModuleDimensions,
+  thicknessMm: number,
+): number {
+  // Gavetas espalhadas pela altura toda: não há onde a divisória passar.
+  if (type.shelves <= 0 || (type.drawers > 0 && !type.layout.drawerAlign)) return type.dividers;
+  const needed = dividersNeeded(module.width_mm - thicknessMm * 2, thicknessMm);
+  if (needed <= type.dividers) return type.dividers;
+  if (type.layout.doorMode === 'abrir') {
+    for (let count = needed; count < needed + type.doors; count += 1) {
+      const bays = count + 1;
+      if (type.doors % bays === 0 || bays % type.doors === 0) return count;
+    }
+  }
+  return needed;
+}
+
 /** Quanto uma porta de correr passa por cima da vizinha, em mm. */
 export const SLIDING_OVERLAP_MM = 50;
 
@@ -2308,7 +2360,8 @@ export function suggestDimensionsForRole(
     case 'prateleira':
       return panel(interiorWidth, Math.max(depth - SHELF_SETBACK_MM, 100));
     case 'divisoria':
-      return panel(Math.max(depth - SHELF_SETBACK_MM, 100), interiorHeight);
+      // Com bloco de gavetas a divisória para nele: a gaveta ocupa a largura toda.
+      return panel(Math.max(depth - SHELF_SETBACK_MM, 100), Math.max(interiorHeight - drawerBankMm(spec), 100));
     case 'porta': {
       if (spec?.layout.doorMode === 'correr') {
         // Portas de correr se sobrepõem: cada uma é um pouco mais larga que a fração.
@@ -2390,6 +2443,7 @@ export function buildTemplatePieces(
   if (typeId === 'personalizado') return [];
 
   const thickness = thicknessMm > 0 ? thicknessMm : 18;
+  const dividers = plannedDividers(type, module, thickness);
 
   const planned: { name: string; role: PieceRole; quantity: number }[] = [
     { name: 'Lateral', role: 'lateral', quantity: 2 },
@@ -2399,10 +2453,10 @@ export function buildTemplatePieces(
   ];
 
   if (type.shelves > 0) {
-    planned.push({ name: 'Prateleira', role: 'prateleira', quantity: type.shelves });
+    planned.push({ name: 'Prateleira', role: 'prateleira', quantity: type.shelves * (dividers + 1) });
   }
-  if (type.dividers > 0) {
-    planned.push({ name: 'Divisória', role: 'divisoria', quantity: type.dividers });
+  if (dividers > 0) {
+    planned.push({ name: 'Divisória', role: 'divisoria', quantity: dividers });
   }
   if (type.doors > 0) {
     planned.push({
@@ -2425,6 +2479,10 @@ export function buildTemplatePieces(
   for (const item of planned) {
     const dimensions = suggestDimensionsForRole(item.role, module, thickness, item.quantity, spec);
     if (!dimensions) continue;
+    // Com divisória, a prateleira é cortada por vão: inteira ela atravessaria a divisória.
+    if (item.role === 'prateleira' && dividers > 0) {
+      dimensions.width_mm = floorMm(bayWidthMm(module.width_mm - thickness * 2, thickness, dividers));
+    }
     pieces.push({
       name: item.name,
       role: item.role,

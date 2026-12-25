@@ -10,7 +10,17 @@
  * Sistema de coordenadas: origem no canto SUPERIOR ESQUERDO do módulo,
  * eixo X para a direita, eixo Y para baixo, tudo em milímetros.
  */
-import { DOOR_GAP_MM, ROLE_ORIENTATION, SHELF_SETBACK_MM, isDrawerBoxPart } from './furnitureTypes';
+import {
+  DOOR_GAP_MM,
+  MAX_HINGED_DOOR_WIDTH_MM,
+  MAX_SLIDING_DOOR_WIDTH_MM,
+  ROLE_ORIENTATION,
+  SHELF_SETBACK_MM,
+  bayWidthMm,
+  dividersNeeded,
+  isDrawerBoxPart,
+  maxShelfSpanMm,
+} from './furnitureTypes';
 import type {
   AssemblyPlacement,
   AssemblyResult,
@@ -249,6 +259,57 @@ function buildConnectionPoints(
   ];
 }
 
+/**
+ * Alertas de uso: a peça encaixa, mas o móvel não funciona bem — prateleira que
+ * enverga e porta larga demais. Olha as posições finais, então vale também para
+ * grade, peça avulsa e peça arrastada. Um aviso por peça, não por unidade.
+ */
+export function feasibilityWarnings(
+  placements: AssemblyPlacement[],
+  doorMode: FrontLayout['doorMode'] = 'abrir',
+): AssemblyWarning[] {
+  const worst = new Map<string, { span: number; warning: AssemblyWarning }>();
+  const report = (placement: AssemblyPlacement, span: number, message: string) => {
+    if (span <= (worst.get(placement.pieceId)?.span ?? 0)) return;
+    worst.set(placement.pieceId, { span, warning: { pieceId: placement.pieceId, severity: 'aviso', message } });
+  };
+  const uprights = placements.filter((item) => item.role === 'divisoria' || item.role === 'lateral');
+
+  for (const item of placements) {
+    if (item.role === 'prateleira') {
+      const thickness = item.frontHeight_mm;
+      const end = item.x_mm + item.frontWidth_mm;
+      const middleY = item.y_mm + thickness / 2;
+      const supports = uprights
+        .filter((up) => up.y_mm <= middleY && up.y_mm + up.frontHeight_mm >= middleY && up.x_mm > item.x_mm && up.x_mm < end)
+        .sort((a, b) => a.x_mm - b.x_mm);
+      let cursor = item.x_mm;
+      let span = 0;
+      for (const up of supports) {
+        span = Math.max(span, up.x_mm - cursor);
+        cursor = up.x_mm + up.frontWidth_mm;
+      }
+      span = Math.round(Math.max(span, end - cursor));
+      const limit = maxShelfSpanMm(thickness);
+      if (span > limit) {
+        const missing = dividersNeeded(span, thickness);
+        report(item, span, `${item.pieceName}: ${span}mm sem apoio pode envergar (limite de ${limit}mm em ${thickness}mm). Adicione ${missing} divisória${missing > 1 ? 's' : ''} ou use chapa mais grossa.`);
+      }
+    }
+    if (item.role === 'porta') {
+      const width = Math.round(item.frontWidth_mm);
+      const sliding = doorMode === 'correr';
+      const limit = sliding ? MAX_SLIDING_DOOR_WIDTH_MM : MAX_HINGED_DOOR_WIDTH_MM;
+      // Porta bem mais larga que alta abre para cima (basculante): não pesa na dobradiça lateral.
+      const flap = !sliding && width >= item.frontHeight_mm * 2;
+      if (width > limit && !flap) {
+        report(item, width, `${item.pieceName}: ${width}mm de largura (limite de ${limit}mm) ${sliding ? 'pesa no trilho' : 'força a dobradiça e tende a ceder'}. Divida em mais portas.`);
+      }
+    }
+  }
+  return [...worst.values()].map((entry) => entry.warning);
+}
+
 // ---------------------------------------------------------------------------
 // Motor principal
 // ---------------------------------------------------------------------------
@@ -455,18 +516,40 @@ export function computeAssembly(
     addPlacement(unit, thickness, thickness, fitsWidth && fitsHeight);
   });
 
-  // --- Divisórias verticais: distribuídas no vão interno ------------------
+  // --- Divisórias verticais: repartem o vão interno em partes iguais ------
+  // Bloco de gavetas encostado em cima ou embaixo: a divisória e as prateleiras
+  // por vão ficam no espaço que sobra.
+  const drawerAlign = options?.layout?.drawerAlign;
+  const drawerBank = drawerAlign
+    ? (unitsByRole.get('gaveta_frente') ?? []).reduce((sum, unit) => sum + safeDimension(unit.piece.height_mm) + DOOR_GAP_MM, 0)
+    : 0;
+  const freeHeight = Math.max(interiorHeight - drawerBank, 0);
+  const freeTop = drawerAlign === 'topo' ? thickness + drawerBank : thickness;
+
   const dividers = unitsByRole.get('divisoria') ?? [];
+  const bayWidth = bayWidthMm(interiorWidth, thickness, dividers.length);
   dividers.forEach((unit, index) => {
-    const fits = warnDimension(unit, 'altura', unit.piece.height_mm, interiorHeight);
-    const centerX = thickness + (interiorWidth * (index + 1)) / (dividers.length + 1);
-    addPlacement(unit, centerX - thickness / 2, thickness, fits);
+    // Inteira também vale: é como os projetos salvos antes foram gerados.
+    const full = withinTolerance(unit.piece.height_mm, interiorHeight);
+    const fits = full || warnDimension(unit, 'altura', unit.piece.height_mm, freeHeight);
+    addPlacement(unit, thickness + bayWidth * (index + 1) + thickness * index, full ? thickness : freeTop, fits);
   });
 
   // --- Prateleiras: distribuídas na altura interna ------------------------
+  // Com divisória, a prateleira pode ser cortada por vão: aí cada linha tem uma
+  // unidade por vão. Prateleira inteira continua ocupando a linha sozinha.
   const shelves = unitsByRole.get('prateleira') ?? [];
-  shelves.forEach((unit, index) => {
-    const fits = warnDimension(unit, 'largura', unit.piece.width_mm, interiorWidth);
+  const fitsBay = (unit: PieceUnit) => dividers.length > 0 && withinTolerance(unit.piece.width_mm, bayWidth);
+  const bayShelves = shelves.filter(fitsBay);
+  const fullShelves = shelves.filter((unit) => !fitsBay(unit));
+  const shelfRows = fullShelves.length + Math.ceil(bayShelves.length / (dividers.length + 1));
+  const rowsTop = bayShelves.length > 0 ? freeTop : thickness;
+  const rowsHeight = bayShelves.length > 0 ? freeHeight : interiorHeight;
+  [...fullShelves, ...bayShelves].forEach((unit, index) => {
+    const bayIndex = index - fullShelves.length;
+    const row = bayIndex < 0 ? index : fullShelves.length + Math.floor(bayIndex / (dividers.length + 1));
+    const column = bayIndex < 0 ? 0 : bayIndex % (dividers.length + 1);
+    const fits = bayIndex >= 0 || warnDimension(unit, 'largura', unit.piece.width_mm, interiorWidth);
     if (moduleDepth > 0 && safeDimension(unit.piece.height_mm) > moduleDepth) {
       warnings.push({
         pieceId: unit.piece.id,
@@ -474,8 +557,8 @@ export function computeAssembly(
         message: `${unit.piece.name}: profundidade de ${unit.piece.height_mm}mm passa da profundidade do módulo (${moduleDepth}mm).`,
       });
     }
-    const centerY = thickness + (interiorHeight * (index + 1)) / (shelves.length + 1);
-    addPlacement(unit, thickness, centerY - thickness / 2, fits);
+    const centerY = rowsTop + (rowsHeight * (row + 1)) / (shelfRows + 1);
+    addPlacement(unit, thickness + column * (bayWidth + thickness), centerY - thickness / 2, fits);
   });
 
   // --- Frentes de gaveta: empilhadas de baixo para cima -------------------
@@ -492,7 +575,6 @@ export function computeAssembly(
     });
   }
   const layout = options?.layout;
-  const drawerAlign = layout?.drawerAlign;
   // Em bloco (encostado embaixo ou em cima) a folga é a de porta; sem bloco, o
   // espaço que sobra é dividido entre as gavetas, como sempre foi.
   const drawerGap = drawerFronts.length > 0
@@ -587,6 +669,8 @@ export function computeAssembly(
       message: `${unplacedPieceIds.length} peça(s) sem papel estrutural não aparecem na montagem. Defina o papel para encaixá-las.`,
     });
   }
+
+  warnings.push(...feasibilityWarnings(placements, doorMode));
 
   placements.sort((a, b) => a.zIndex - b.zIndex || a.unitIndex - b.unitIndex);
 

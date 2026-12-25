@@ -75,7 +75,7 @@ export function PiecesPanel({
   const [formOpen, setFormOpen] = useState(pieces.length === 0);
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [styleOpen, setStyleOpen] = useState(false);
-  const [warningsOpen, setWarningsOpen] = useState(false);
+  const [warningsOpen, setWarningsOpen] = useState(true);
 
   const materialById = new Map(materials.map((material) => [material.id, material]));
   const warningsByPiece = new Map<string, number>();
@@ -161,7 +161,7 @@ export function PiecesPanel({
             onClick={() => setWarningsOpen((current) => !current)}
             className="flex w-full items-center justify-between font-medium"
           >
-            <span>{warnings.length} observação(ões) de encaixe</span>
+            <span>{warnings.length} ponto(s) de atenção</span>
             <span>{warningsOpen ? '▾' : '▸'}</span>
           </button>
           {warningsOpen ? (
@@ -215,7 +215,7 @@ export function PiecesPanel({
                   ) : null}
                 </div>
                 {pieceWarnings > 0 ? (
-                  <p className="mt-1 text-xs text-amber-600">{pieceWarnings} observação(ões) de encaixe</p>
+                  <p className="mt-1 text-xs text-amber-600">{pieceWarnings} ponto(s) de atenção</p>
                 ) : null}
 
                 {isSelected ? (

@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { readDrawing } from '../lib/aiLayout';
 import type { DrawingReading } from '../lib/aiLayout';
+import { computeAssembly } from '../lib/assembly';
 import { computeCutPlan } from '../lib/cutPlan';
 import { formatCurrency } from '../lib/format';
 import { CELL_LABELS, GRID_PRESETS, buildGrid, wallToSpec } from '../lib/gridCabinet';
@@ -142,7 +143,14 @@ export function GridEditor({ mode, materials, initial, defaultMaterialId, initia
       cost: used.reduce((sum, entry) => sum + entry.count * entry.item.cost_per_sheet, 0),
       edging: plan.edgingMeters,
       unplaced: plan.unplaced.length,
+      alerts: computeAssembly(pieces, moduleDims, materials, {
+        thicknessMm: thickness,
+        fixedPositions: build.positions,
+        quietUnplaced: true,
+      }).warnings,
     };
+    // As medidas do vão já entram por `build`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [build, material, materials]);
 
   function patchColumn(index: number, patch: Partial<DraftColumn>) {
@@ -499,6 +507,14 @@ export function GridEditor({ mode, materials, initial, defaultMaterialId, initia
               <p className="mt-1 text-xs text-slate-500">
                 {build.drawerCount} gaveta(s) · {build.rodMeters.toFixed(1).replace('.', ',')} m de varão
               </p>
+              {summary.alerts.length > 0 ? (
+                <ul className="mt-2 space-y-1 rounded-md bg-amber-50 p-2 text-xs text-amber-800">
+                  {summary.alerts.map((alert, index) => (
+                    <li key={index}>{alert.message}</li>
+                  ))}
+                  <li className="text-amber-700">Aqui, uma divisória a mais é uma coluna a mais.</li>
+                </ul>
+              ) : null}
               {summary.unplaced > 0 ? (
                 <p className="mt-2 text-xs text-red-600">{summary.unplaced} peça(s) maiores que a chapa do material: use outro material ou divida o vão.</p>
               ) : null}
