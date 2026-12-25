@@ -26,6 +26,9 @@ dist-ssr
 .vercel
 .env*
 
+# Estado temporário da CLI do Supabase
+supabase/.temp
+
 # Prints e vozes gerados pelos tutoriais (refazíveis com os scripts)
 tutoriais/public
 tutoriais/.tts
