@@ -439,7 +439,7 @@ export function FurnitureBuilder() {
     setGridInDb(false);
     setClientId(null);
     setClientInDb(false);
-    setShowItemPrices(true);
+    setShowItemPrices(false);
     setSelectedPieceId(null);
     setSavedAt(null);
     setSaveError(null);
