@@ -77,6 +77,7 @@ export const SHELF_SETBACK_MM = 20;
 const SHELF_SPAN_15MM_LIMIT_MM = 900;
 export const MAX_HINGED_DOOR_WIDTH_MM = 600;
 export const MAX_SLIDING_DOOR_WIDTH_MM = 1200;
+export const MAX_DRAWER_WIDTH_MM = 1200;
 
 /** Maior vão de prateleira sem apoio. A flecha cresce com vão⁴/espessura³, daí o expoente. */
 export function maxShelfSpanMm(thicknessMm: number): number {
@@ -172,8 +173,9 @@ export interface FurnitureFamilyDefinition {
 
 export const FURNITURE_FAMILIES: FurnitureFamilyDefinition[] = [
   { id: 'guarda_roupa', name: 'Guarda-roupa', description: 'Quarto e closet' },
-  { id: 'armario', name: 'Armário', description: 'Multiuso, lavanderia e garagem' },
+  { id: 'armario', name: 'Armário', description: 'Multiuso e garagem' },
   { id: 'cozinha', name: 'Cozinha', description: 'Balcões e aéreos' },
+  { id: 'lavanderia', name: 'Lavanderia', description: 'Tanque, aéreo e armário' },
   { id: 'sala', name: 'Sala', description: 'Racks e estantes' },
   { id: 'quarto', name: 'Quarto', description: 'Cômodas e criados' },
   { id: 'banheiro', name: 'Banheiro', description: 'Gabinetes e espelheiras' },
@@ -2225,7 +2227,8 @@ export function getFurnitureType(id: FurnitureTypeId): FurnitureTypeDefinition {
 }
 
 export function getFamilyTypes(family: FurnitureFamilyId): FurnitureTypeDefinition[] {
-  return FURNITURE_TYPES.filter((type) => type.family === family);
+  // Lavanderia é um atalho: os modelos dela também aparecem em Armário.
+  return FURNITURE_TYPES.filter((type) => (family === 'lavanderia' ? type.id.includes('lavanderia') : type.family === family));
 }
 
 /**

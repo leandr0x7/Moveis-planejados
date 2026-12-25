@@ -10,6 +10,7 @@ import type { FormEvent } from 'react';
 import { calculateQuote } from '../../lib/quote';
 import { formatCurrency } from '../../lib/format';
 import type { HardwareSuggestion } from '../../lib/hardwareSuggest';
+import { MAX_BACK_THICKNESS_MM } from '../../lib/materialPick';
 import { validateHardwareSelection, validateProfitMargin } from '../../lib/validation';
 import type {
   FurniturePiece,
@@ -128,6 +129,8 @@ export function PricingStep({
   const [hardwareErrors, setHardwareErrors] = useState<string[]>([]);
   const [extraLabel, setExtraLabel] = useState('');
   const [extraValue, setExtraValue] = useState('');
+  // Texto próprio: num campo numérico controlado, digitar "-10" virava "010" (10%).
+  const [marginText, setMarginText] = useState(String(profitMarginPercent).replace('.', ','));
 
   const quote = useMemo(
     () =>
@@ -175,7 +178,11 @@ export function PricingStep({
     setExtraValue('');
   }
 
-  const marginCheck = validateProfitMargin(profitMarginPercent);
+  const marginCheck = validateProfitMargin(marginText.trim() === '' ? 0 : Number(marginText.replace(',', '.')));
+  const thinSheet = quote.budget.materialsBreakdown.find((line) => {
+    const thickness = materials.find((item) => item.id === line.material_id)?.thickness_mm ?? 0;
+    return line.sheetsNeeded > 0 && thickness > 0 && thickness <= MAX_BACK_THICKNESS_MM;
+  });
 
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-5 p-6 max-md:gap-3 max-md:p-3 lg:grid-cols-[1fr_320px] [&>*]:min-w-0">
@@ -435,6 +442,12 @@ export function PricingStep({
                 ))}
               </ul>
             ) : null}
+            {thinSheet ? (
+              <p className="text-xs text-slate-500">
+                {thinSheet.materialName} é a chapa fina do fundo. Ela é comprada à parte, então a
+                chapa inteira entra no custo mesmo quando sobra.
+              </p>
+            ) : null}
             <div className="flex justify-between text-slate-700">
               <dt>+ Ferragens</dt>
               <dd className="font-medium">{formatCurrency(quote.budget.totalHardwareCost)}</dd>
@@ -467,10 +480,12 @@ export function PricingStep({
           <label className="mt-4 block text-xs font-medium text-slate-600">
             Lucro desejado sobre o custo (%)
             <input
-              type="number"
-              max={500}
-              value={profitMarginPercent}
-              onChange={(event) => onChangeMargin(Number(event.target.value))}
+              inputMode="decimal"
+              value={marginText}
+              onChange={(event) => {
+                setMarginText(event.target.value);
+                onChangeMargin(Number(event.target.value.replace(',', '.')));
+              }}
               className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-sm"
             />
           </label>
@@ -478,7 +493,9 @@ export function PricingStep({
             Vale para as peças que você deixou em branco e para as ferragens.
           </p>
           {!marginCheck.valid ? (
-            <p className="mt-1 text-xs text-red-600">{marginCheck.errors[0]}</p>
+            <p className="mt-1 text-xs text-red-600">
+              {marginCheck.errors[0]} O preço está calculado com {quote.budget.profitMarginPercent}%.
+            </p>
           ) : null}
         </section>
 

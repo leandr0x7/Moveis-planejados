@@ -6,7 +6,7 @@
 import type { FurniturePiece, Material } from '../types';
 
 /** Chapa até esta espessura é de fundo: não serve de estrutura. */
-const MAX_BACK_THICKNESS_MM = 6;
+export const MAX_BACK_THICKNESS_MM = 6;
 
 /**
  * Material padrão de um projeto NOVO. Prefere um material-base de estrutura

@@ -146,7 +146,7 @@ export type FurnitureTypeId =
   | 'personalizado';
 
 /** Grupo em que o modelo aparece na tela de abertura do projeto. */
-export type FurnitureFamilyId = 'guarda_roupa' | 'armario' | 'cozinha' | 'sala' | 'quarto' | 'banheiro' | 'escritorio' | 'personalizado';
+export type FurnitureFamilyId = 'guarda_roupa' | 'armario' | 'cozinha' | 'lavanderia' | 'sala' | 'quarto' | 'banheiro' | 'escritorio' | 'personalizado';
 
 /**
  * Como a frente do móvel se organiza. É propriedade do MODELO (não do gosto do

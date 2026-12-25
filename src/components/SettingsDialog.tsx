@@ -18,7 +18,7 @@ import {
 import { formatCurrency } from '../lib/format';
 import type { BusinessInfo } from '../lib/report';
 import { isSupabaseConfigured } from '../lib/supabaseClient';
-import { loadPortfolioSlug, savePortfolioSlug, slugify } from '../lib/profileStore';
+import { loadPortfolioSlug, savePortfolioSlug, slugify, slugifyTyping } from '../lib/profileStore';
 import { inviteTeamMember, loadTeamMembers, removeTeamMember } from '../lib/subscription';
 import type { TeamMember } from '../lib/subscription';
 import type { Hardware, HardwareUnitType, Material, MaterialType } from '../types';
@@ -218,8 +218,10 @@ function BusinessTab({
       await onSave(draft);
       // Só mexe no endereço quando ele mudou: quem não usa portfólio não depende da fase7.sql.
       if (slug !== savedSlug) {
-        await savePortfolioSlug(slug);
-        setSavedSlug(slug);
+        const clean = slugify(slug);
+        await savePortfolioSlug(clean);
+        setSlug(clean);
+        setSavedSlug(clean);
       }
       setStatus('saved');
     } catch (cause) {
@@ -262,7 +264,7 @@ function BusinessTab({
             value={slug}
             onChange={(event) => {
               setStatus('idle');
-              setSlug(slugify(event.target.value));
+              setSlug(slugifyTyping(event.target.value));
             }}
             placeholder="marcenaria-silva"
             className={`${inputClass} min-w-0 flex-1 max-sm:basis-full`}

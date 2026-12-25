@@ -93,15 +93,20 @@ export function asBusinessInfo(profile: BusinessInfo): BusinessInfo | null {
 
 export const SLUG_PATTERN = /^[a-z0-9-]{3,40}$/;
 
-/** "Marcenaria do João" → "marcenaria-do-joao". */
-export function slugify(text: string): string {
+/** Enquanto digita: mantém o hífen do fim, senão "casa-" perde o hífen antes da próxima letra. */
+export function slugifyTyping(text: string): string {
   return text
     .toLowerCase()
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^-+/, '')
     .slice(0, 40);
+}
+
+/** "Marcenaria do João" → "marcenaria-do-joao". */
+export function slugify(text: string): string {
+  return slugifyTyping(text).replace(/-+$/, '');
 }
 
 export async function loadPortfolioSlug(): Promise<string> {
@@ -114,7 +119,7 @@ export async function loadPortfolioSlug(): Promise<string> {
 
 export async function savePortfolioSlug(slug: string): Promise<void> {
   if (!isSupabaseConfigured || !supabase) throw new Error('Disponível só com a conta conectada.');
-  const clean = slug.trim().toLowerCase();
+  const clean = slugify(slug);
   if (clean !== '' && !SLUG_PATTERN.test(clean)) {
     throw new Error('Use de 3 a 40 letras minúsculas, números ou hífen.');
   }

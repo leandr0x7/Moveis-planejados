@@ -91,7 +91,7 @@ function AccountCard({ subscription }: { subscription: SubscriptionState }) {
 }
 
 export function PlansDialog({ subscription, onClose, onChanged }: PlansDialogProps) {
-  const [periodMonths, setPeriodMonths] = useState<BillingPeriodMonths>(subscription.periodMonths ?? 12);
+  const [periodMonths, setPeriodMonths] = useState<BillingPeriodMonths>(subscription.periodMonths ?? 1);
   const [busyPlan, setBusyPlan] = useState<PlanId | null>(null);
   const [canceling, setCanceling] = useState(false);
   const [error, setError] = useState<string | null>(null);

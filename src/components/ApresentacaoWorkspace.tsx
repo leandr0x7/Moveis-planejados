@@ -7,11 +7,14 @@
  * geometria e `calculateQuote` (via `buildReport`) para os valores. Não existe
  * caminho em que a imagem mostre um móvel e o orçamento cobre outro.
  */
-import { Suspense, lazy, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { generateProposalText } from '../lib/ai';
 import { describeFurnitureForAi } from '../lib/aiRender';
 import { computeAssembly3D } from '../lib/assembly3d';
-import { publishPresentation, setSharePortfolio } from '../lib/projectStorage';
+import { formatDate } from '../lib/format';
+import { shareUrlFor } from '../lib/presentation';
+import { listActiveShares, publishPresentation, revokeShare, setSharePortfolio } from '../lib/projectStorage';
+import type { ActiveShare } from '../lib/projectStorage';
 import type { describeModules } from '../lib/modules';
 import { buildReport } from '../lib/report';
 import type { BusinessInfo, ReportAudience } from '../lib/report';
@@ -136,10 +139,48 @@ export function ApresentacaoWorkspace({
   const [presenting, setPresenting] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [shareUrl, setShareUrl] = useState<string | null>(null);
-  const [portfolioMessage, setPortfolioMessage] = useState<string | null>(null);
+  const [shares, setShares] = useState<ActiveShare[]>([]);
   const [introBusy, setIntroBusy] = useState(false);
   const [introSource, setIntroSource] = useState<'ia' | 'modelo' | null>(null);
+
+  // Links já publicados continuam à vista ao reabrir o projeto, para copiar ou despublicar.
+  useEffect(() => {
+    if (!projectId || !onPersistProject) return;
+    let cancelled = false;
+    listActiveShares(projectId)
+      .then((rows) => {
+        if (!cancelled) setShares(rows);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
+
+  async function handleRevoke(token: string) {
+    if (!window.confirm('Despublicar este link? O cliente não consegue mais abrir a proposta por ele.')) return;
+    setError(null);
+    try {
+      await revokeShare(token);
+      setShares((current) => current.filter((share) => share.token !== token));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível despublicar.');
+    }
+  }
+
+  async function handlePortfolio(token: string, show: boolean) {
+    const mark = (value: boolean) =>
+      setShares((current) => current.map((share) => (share.token === token ? { ...share, inPortfolio: value } : share)));
+    setError(null);
+    mark(show);
+    try {
+      await setSharePortfolio(token, show);
+    } catch (cause) {
+      mark(!show);
+      setError(cause instanceof Error ? cause.message : 'Não foi possível atualizar.');
+    }
+  }
 
   const assembly3d = useMemo(() => computeAssembly3D(assembly, pieces), [assembly, pieces]);
   const { element: exporterElement, captureAll, busy } = useSlideExporter({
@@ -198,7 +239,6 @@ export function ApresentacaoWorkspace({
   async function handlePublish() {
     if (!onPersistProject) return;
     setError(null);
-    setShareUrl(null);
     try {
       setStatus('Salvando o projeto…');
       const savedProjectId = await onPersistProject();
@@ -222,7 +262,8 @@ export function ApresentacaoWorkspace({
         expiresInDays: null,
       });
 
-      setShareUrl(result.url);
+      const created: ActiveShare = { token: result.token, createdAt: new Date().toISOString(), inPortfolio: false };
+      setShares((current) => [created, ...current.filter((share) => share.token !== created.token)]);
       setStatus(null);
     } catch (cause) {
       setStatus(null);
@@ -378,7 +419,7 @@ export function ApresentacaoWorkspace({
               title="Gera um link público com as imagens e o orçamento do cliente"
               className="rounded-md bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Publicar link para o cliente
+              {shares.length > 0 ? 'Publicar nova versão' : 'Publicar link para o cliente'}
             </button>
           ) : null}
         </div>
@@ -386,35 +427,45 @@ export function ApresentacaoWorkspace({
 
       {status ? <p className="rounded-md bg-blue-50 px-3 py-2 text-xs text-blue-700">{status}</p> : null}
       {error ? <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p> : null}
-      {shareUrl ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-          <span className="font-medium">Link do cliente:</span>
-          <a href={shareUrl} target="_blank" rel="noreferrer" className="truncate underline">
-            {shareUrl}
-          </a>
-          <button
-            type="button"
-            onClick={() => navigator.clipboard?.writeText(shareUrl)}
-            className="rounded border border-emerald-300 px-2 py-0.5 font-medium transition hover:bg-emerald-100"
-          >
-            copiar
-          </button>
-          <label className="flex items-center gap-1.5" title="Mostra a imagem e o nome do trabalho (sem preço) no seu portfólio público">
-            <input
-              type="checkbox"
-              onChange={(event) => {
-                const token = shareUrl.split('/').pop() ?? '';
-                setPortfolioMessage(null);
-                void setSharePortfolio(token, event.target.checked).catch((cause: unknown) => {
-                  event.target.checked = !event.target.checked;
-                  setPortfolioMessage(cause instanceof Error ? cause.message : 'Não foi possível atualizar.');
-                });
-              }}
-              className="accent-emerald-700"
-            />
-            Mostrar no meu portfólio
-          </label>
-          {portfolioMessage ? <span className="text-red-600">{portfolioMessage}</span> : null}
+      {shares.length > 0 ? (
+        <div className="space-y-1.5 rounded-md bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+          <p className="font-medium">
+            {shares.length === 1
+              ? 'Link do cliente no ar:'
+              : `${shares.length} links no ar. Cada um mostra a proposta do dia em que foi publicado:`}
+          </p>
+          <ul className="max-h-32 space-y-1.5 overflow-y-auto">
+            {shares.map((share) => {
+              const url = shareUrlFor(share.token);
+              return (
+                <li key={share.token} className="flex flex-wrap items-center gap-3">
+                  <span>{formatDate(share.createdAt)}</span>
+                  <a href={url} target="_blank" rel="noreferrer" className="max-w-xs truncate underline">
+                    {url}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => navigator.clipboard?.writeText(url)}
+                    className="rounded border border-emerald-300 px-2 py-0.5 font-medium transition hover:bg-emerald-100"
+                  >
+                    copiar
+                  </button>
+                  <label className="flex items-center gap-1.5" title="Mostra a imagem e o nome do trabalho (sem preço) no seu portfólio público">
+                    <input
+                      type="checkbox"
+                      checked={share.inPortfolio}
+                      onChange={(event) => void handlePortfolio(share.token, event.target.checked)}
+                      className="accent-emerald-700"
+                    />
+                    Mostrar no meu portfólio
+                  </label>
+                  <button type="button" onClick={() => void handleRevoke(share.token)} className="font-medium text-red-600 hover:text-red-800">
+                    Despublicar
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       ) : null}
 

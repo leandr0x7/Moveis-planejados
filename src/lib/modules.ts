@@ -15,6 +15,7 @@ import type {
   ModuleDimensions,
 } from '../types';
 import { getFurnitureType } from './furnitureTypes';
+import { buildGrid } from './gridCabinet';
 import type { GridSpec } from './gridCabinet';
 import { formatDimensions } from './format';
 import type { ReportModule } from './report';
@@ -30,6 +31,34 @@ export interface StoredModule {
   pieces: FurniturePiece[];
   /** Móvel em grade (closet): as peças e as posições saem dela. */
   grid?: GridSpec | null;
+}
+
+/**
+ * Copia as peças de um módulo com ids novos (o id da peça é único no banco), levando
+ * junto as posições manuais. Na grade os ids saem da semente, então a cópia ganha outra.
+ */
+export function cloneParts<T extends Pick<StoredModule, 'pieces' | 'manualPositions' | 'module' | 'grid'>>(entry: T): T {
+  const newId = new Map(entry.pieces.map((piece) => [piece.id, crypto.randomUUID() as string]));
+  let grid = entry.grid;
+  if (grid) {
+    const copy: GridSpec = { ...grid, seed: crypto.randomUUID() };
+    const thickness_mm = entry.pieces.find((piece) => piece.role === 'lateral')?.depth_mm ?? 18;
+    const before = buildGrid({ spec: grid, ...entry.module, thickness_mm }).pieces;
+    const after = buildGrid({ spec: copy, ...entry.module, thickness_mm }).pieces;
+    before.forEach((piece, index) => newId.set(piece.id, after[index].id));
+    grid = copy;
+  }
+  return {
+    ...entry,
+    grid,
+    pieces: entry.pieces.map((piece) => ({ ...piece, id: newId.get(piece.id) as string })),
+    manualPositions: Object.fromEntries(
+      Object.entries(entry.manualPositions).map(([key, position]) => {
+        const [id, unit] = key.split('#');
+        return [`${newId.get(id) ?? id}#${unit}`, position];
+      }),
+    ),
+  };
 }
 
 /** Módulos na ordem em que o usuário vê, com o ativo no seu lugar. */

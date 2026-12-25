@@ -10,7 +10,7 @@ import type { FormEvent } from 'react';
 import { computeAssembly, resolveStructuralThickness } from '../lib/assembly';
 import { computeAssembly3D } from '../lib/assembly3d';
 import { analyzeReferenceImage } from '../lib/aiReference';
-import { finishFromMaterial, normalizeStyle } from '../lib/finishes';
+import { differsFromMaterial, normalizeStyle, withMaterialColors } from '../lib/finishes';
 import { structuralMaterials, withMaterial } from '../lib/materialPick';
 import { readPhotoFile } from '../lib/photo';
 import {
@@ -89,12 +89,23 @@ export function FurnitureTypePicker({
   const [width, setWidth] = useState(String(initialModule.width_mm));
   const [height, setHeight] = useState(String(initialModule.height_mm));
   const [depth, setDepth] = useState(String(initialModule.depth_mm));
-  const [style, setStyle] = useState<FurnitureStyle>(() =>
-    initialStyle ?? normalizeStyle(getFurnitureType(initialFurnitureType).defaultStyle),
+  const [style, setStyle] = useState<FurnitureStyle>(
+    () =>
+      initialStyle ??
+      withMaterialColors(
+        normalizeStyle(getFurnitureType(initialFurnitureType).defaultStyle),
+        materials.find((item) => item.id === materialId),
+      ),
   );
-  // Enquanto o usuário não mexe no acabamento à mão, a cor do corpo do móvel
-  // acompanha o material escolhido (quem pede MDF Branco vê o móvel branco).
-  const [styleTouched, setStyleTouched] = useState(Boolean(initialStyle));
+  // Enquanto o usuário não escolhe uma cor à mão, corpo e frentes acompanham o
+  // material (quem pede MDF Branco vê o móvel branco).
+  const [styleTouched, setStyleTouched] = useState(() => {
+    const current = materials.find((item) => item.id === materialId);
+    return Boolean(
+      initialStyle &&
+        (differsFromMaterial(initialStyle.structureFinish, current) || differsFromMaterial(initialStyle.frontFinish, current)),
+    );
+  });
   const [previewTab, setPreviewTab] = useState<PreviewTab>('referencia');
   const [errors, setErrors] = useState<string[]>([]);
   const [repeat, setRepeat] = useState('1');
@@ -152,14 +163,21 @@ export function FurnitureTypePicker({
   function handleSelectType(id: FurnitureTypeId) {
     const definition = getFurnitureType(id);
     setFurnitureType(id);
-    setFamily(definition.family);
     setWidth(String(definition.defaultModule.width_mm));
     setHeight(String(definition.defaultModule.height_mm));
     setDepth(String(definition.defaultModule.depth_mm));
-    // Corpo do móvel na cor do material escolhido; o resto (frente, puxador…)
-    // segue o padrão do modelo. Se o usuário já tinha mexido, respeita a escolha.
-    const base = normalizeStyle(definition.defaultStyle);
-    setStyle(styleTouched ? base : { ...base, structureFinish: finishFromMaterial(material) });
+    // Puxador, base e LED seguem o modelo; as cores, o material orçado — ou as que
+    // o usuário já escolheu à mão.
+    const colored = withMaterialColors(normalizeStyle(definition.defaultStyle), material);
+    setStyle((current) =>
+      styleTouched
+        ? {
+            ...colored,
+            structureFinish: current.structureFinish,
+            frontFinish: [colored.frontFinish, current.frontFinish].includes('espelho') ? colored.frontFinish : current.frontFinish,
+          }
+        : colored,
+    );
     setPreviewTab('referencia');
     setErrors([]);
   }
@@ -168,7 +186,7 @@ export function FurnitureTypePicker({
     setMaterialId(id);
     if (styleTouched) return;
     const picked = materials.find((item) => item.id === id);
-    setStyle((current) => ({ ...current, structureFinish: finishFromMaterial(picked) }));
+    setStyle((current) => withMaterialColors(current, picked));
   }
 
   async function handleReferenceFile(file: File | undefined) {
@@ -203,7 +221,7 @@ export function FurnitureTypePicker({
 
   function handleStyleChange(patch: Partial<FurnitureStyle>) {
     setStyle((current) => ({ ...current, ...patch }));
-    setStyleTouched(true);
+    if (patch.structureFinish || patch.frontFinish) setStyleTouched(true);
     // Mexeu no acabamento: o que interessa agora é ver o 3D, não a foto.
     setPreviewTab('3d');
   }
@@ -405,8 +423,8 @@ export function FurnitureTypePicker({
           <section className="rounded-2xl bg-white p-6 shadow-sm">
             <h2 className="text-base font-semibold text-slate-900">Acabamento</h2>
             <p className="mb-4 text-xs text-slate-500">
-              Só muda a aparência no 3D e nas imagens. O material do orçamento é o escolhido em
-              “Medidas”.
+              As cores acompanham o material escolhido em “Medidas”. Trocar aqui muda só a aparência no
+              3D e nas imagens, não o orçamento.
             </p>
             <StylePicker style={style} onChange={handleStyleChange} hasFronts={showsFronts} />
           </section>

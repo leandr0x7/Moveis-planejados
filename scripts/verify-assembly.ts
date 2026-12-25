@@ -26,7 +26,7 @@ import {
 import { computeAssembly3D, explodeOffsetMm, toScenePoint } from '../src/lib/assembly3d';
 import { FURNITURE_TYPES, buildTemplatePieces, getFurnitureType, maxShelfSpanMm, plannedDividers } from '../src/lib/furnitureTypes';
 import { computeCompartments, itemsForCompartment, makeRandom, seedFromText } from '../src/lib/decor';
-import { finishFromMaterial, furnitureLiftM, normalizeStyle } from '../src/lib/finishes';
+import { differsFromMaterial, finishFromMaterial, furnitureLiftM, normalizeStyle, withMaterialColors } from '../src/lib/finishes';
 import { computeHandleLayout } from '../src/lib/handleLayout';
 import { nearestAspect } from '../src/lib/photo';
 import { tileNoise } from '../src/lib/proceduralTextures';
@@ -64,7 +64,9 @@ import { LOCAL_HARDWARE, LOCAL_MATERIALS } from '../src/lib/catalogData';
 import { pickDefaultMaterialId, structuralMaterials, withMaterial } from '../src/lib/materialPick';
 import { hingesPerDoor, suggestHardware } from '../src/lib/hardwareSuggest';
 import { summarizeProject } from '../src/lib/finance';
-import { activateSlot, describeModules, flattenPieces, orderedModules } from '../src/lib/modules';
+import { currentTotal } from '../src/lib/projectTotal';
+import { matchesSearch } from '../src/lib/format';
+import { activateSlot, cloneParts, describeModules, flattenPieces, orderedModules } from '../src/lib/modules';
 import type { StoredModule } from '../src/lib/modules';
 import { DEFAULT_TERMS, buildReportTerms, describePayment, normalizeTerms } from '../src/lib/terms';
 import { matchPlanFromCharge, totalPriceBRL as serverTotalPriceBRL } from '../supabase/functions/_shared/plans';
@@ -649,6 +651,8 @@ const t18 = 18;
 // Todo modelo gera peças que encaixam sem nenhum aviso e cabem no módulo. O alerta
 // de porta larga é do desenho do modelo (medida e nº de portas), conferido à parte.
 const isWideDoor = (message: string) => /^Porta.*mm de largura \(limite/.test(message);
+const isWideDrawer = (message: string) => /^Frente de gaveta.*mm de largura \(limite/.test(message);
+const wideDrawerTypes: string[] = [];
 const wideDoorTypes: string[] = [];
 for (const type of FURNITURE_TYPES.filter((item) => item.id !== 'personalizado')) {
   const typePieces: FurniturePiece[] = buildTemplatePieces(type.id, type.defaultModule, t18).map(
@@ -660,7 +664,8 @@ for (const type of FURNITURE_TYPES.filter((item) => item.id !== 'personalizado')
     layout: type.layout,
   });
   if (typeAssembly.warnings.some((w) => isWideDoor(w.message))) wideDoorTypes.push(type.id);
-  check(type.id + ': montagem sem avisos nem erros', typeAssembly.warnings.map((w) => w.message).filter((m) => !isWideDoor(m)), []);
+  if (typeAssembly.warnings.some((w) => isWideDrawer(w.message))) wideDrawerTypes.push(type.id);
+  check(type.id + ': montagem sem avisos nem erros', typeAssembly.warnings.map((w) => w.message).filter((m) => !isWideDoor(m) && !isWideDrawer(m)), []);
 
   const doorPlacements = typeAssembly.placements.filter((p) => p.role === 'porta');
   const m = type.defaultModule;
@@ -680,6 +685,11 @@ for (const type of FURNITURE_TYPES.filter((item) => item.id !== 'personalizado')
 check('modelos prontos com porta larga demais (alertam; ajustar o modelo tira daqui)', wideDoorTypes, [
   'balcao_cozinha', 'rack_tv', 'aparador_sala', 'guarda_roupa_gavetao', 'ilha_cozinha',
   'estante_home', 'rack_quarto', 'banco_bau_cama', 'armario_suspenso_escritorio', 'credenza',
+]);
+
+check('modelos prontos com gaveta larga demais (alertam; ajustar o modelo tira daqui)', wideDrawerTypes, [
+  'guarda_roupa_gavetas', 'buffet_gavetas', 'aparador_sala', 'guarda_roupa_gavetao', 'ilha_cozinha',
+  'rack_gavetas', 'gabinete_duplo', 'mesa_gavetas_2', 'credenza',
 ]);
 
 // Bloco de gavetas: embaixo (guarda-roupa) e em cima (balcão, buffet).
@@ -980,6 +990,14 @@ check('valor fora da tabela não vira plano nenhum', matchPlanFromCharge(12.34),
   const shortDrawers = buildGrid({ spec: { back: false, columns: [{ width_mm: null, cells: [{ type: 'gavetas', height_mm: 200, drawers: 5 }, { type: 'nicho', height_mm: null, drawers: 1 }] }] }, width_mm: 800, height_mm: 2000, depth_mm: 500, thickness_mm: 15, seed: 'y' });
   check('grade: recusa gavetas finas demais', shortDrawers.errors.length, 1);
   check('grade: medidas fixas que passam do vão dão erro', resolveSizes(1000, [600, 600], 100, 'Colunas').error?.includes('passam') ?? false, true);
+  // Nenhuma peça passa da borda da chapa, em nenhum modelo.
+  const overflow = FURNITURE_TYPES.filter((type) => type.id !== 'personalizado').flatMap((type) =>
+    computeCutPlan(
+      buildTemplatePieces(type.id, type.defaultModule, 15).map((p, i) => ({ ...p, id: `o${i}`, material_id: MATERIAL.id })),
+      [MATERIAL],
+    ).sheets.flatMap((sheet) => sheet.placements.filter((p) => p.x + p.widthMm > sheet.widthMm || p.y + p.heightMm > sheet.heightMm)),
+  );
+  check('corte: nenhuma peça transborda a chapa', overflow.length, 0);
   // Todos os exemplos (inclusive o de portas) montam sem erro nem aviso.
   for (const example of GRID_PRESETS) {
     const exampleBuild = buildGrid({ spec: example.spec, width_mm: 2800, height_mm: 2500, depth_mm: 600, thickness_mm: 15, seed: example.id });
@@ -1010,6 +1028,52 @@ check('valor fora da tabela não vira plano nenhum', matchPlanFromCharge(12.34),
   check('desenho: as 4 gavetas da coluna 1 e a 1 da coluna 2 viram 5', drawingBuild.drawerCount, 5);
   check('desenho: última coluna e última célula ficam "auto"', [fromDrawing.columns[1].width_mm, fromDrawing.columns[0].cells[3].height_mm], [null, null]);
   check('grade: "auto" divide o resto e a soma fecha', resolveSizes(1000, [null, 400, null], 100, 'C').sizes.reduce((a, b) => a + b, 0), 1000);
+}
+
+// Cor do 3D acompanha o material orçado.
+{
+  const named = (name: string, type: Material['type'] = 'mdf') => ({ name, type });
+  check('todo material do catálogo-base tem a sua cor', LOCAL_MATERIALS.map((m) => finishFromMaterial(m)), [
+    'branco', 'branco', 'freijo', 'branco', 'preto', 'branco', 'branco', 'preto', 'cinza_claro',
+    'grafite', 'off_white', 'freijo', 'freijo', 'carvalho', 'nogueira', 'branco', 'branco',
+  ]);
+  check('cor de material próprio sai do nome', ['MDF Azul Petróleo 18mm', 'MDF Verde 15mm', 'MDF Rosa 15mm', 'MDF Cimento 18mm'].map((n) => finishFromMaterial(named(n))), ['azul_petroleo', 'verde_salvia', 'rosa_po', 'cimento']);
+  check('balcão grafite orçado em branco sai branco', withMaterialColors({ structureFinish: 'grafite', frontFinish: 'grafite' }, named('MDF Branco TX 15mm')), { structureFinish: 'branco', frontFinish: 'branco' });
+  check('porta de espelho continua espelho', withMaterialColors({ frontFinish: 'espelho' }, named('MDF Branco TX 15mm')).frontFinish, 'espelho');
+  check('avisa cor diferente do material', [
+    differsFromMaterial('grafite', named('MDF Branco TX 15mm')),
+    differsFromMaterial('branco', named('MDF Branco TX 15mm')),
+    differsFromMaterial('off_white', named('MDF Branco TX 15mm')),
+    differsFromMaterial('grafite', named('Chapa do João')),
+  ], [true, false, false, false]);
+}
+
+// Preço do card na tela inicial, busca e cópia de projeto.
+{
+  const type = getFurnitureType('balcao_gaveta');
+  const dims = { width_mm: 1800, height_mm: 870, depth_mm: 560 };
+  const matId = pickDefaultMaterialId(LOCAL_MATERIALS);
+  const entry: StoredModule = {
+    id: 'm-1', name: 'Balcão', furnitureType: 'balcao_gaveta', module: dims, structuralMaterialId: matId,
+    manualPositions: {}, style: normalizeStyle(type.defaultStyle), grid: null,
+    pieces: buildTemplatePieces('balcao_gaveta', dims, 15).map((p, i) => ({ ...withMaterial(p, LOCAL_MATERIALS, matId), id: `c${i}` })),
+  };
+  const inputs = { modules: [entry], hardwareSelections: [], extras: [{ id: 'e', label: 'Frete', value: 100 }], profitMarginPercent: 30 };
+  const auto = suggestHardware([entry], LOCAL_HARDWARE, LOCAL_MATERIALS);
+  const editor = calculateQuote({ pieces: entry.pieces, materials: LOCAL_MATERIALS, hardwareSelections: auto, hardwareCatalog: LOCAL_HARDWARE, profitMarginPercent: 30, extras: inputs.extras }).total;
+  check('card da tela inicial mostra o mesmo preço do editor', currentTotal(inputs, LOCAL_MATERIALS, LOCAL_HARDWARE), editor);
+  check('sem o material no catálogo, o card não inventa preço', currentTotal(inputs, [], LOCAL_HARDWARE), null);
+  check('busca ignora acento e maiúscula', [matchesSearch('balcao', 'Balcão da Ana', null), matchesSearch('zé', 'Ana', null), matchesSearch(' ', 'Ana')], [true, false, true]);
+
+  const moved = { ...entry, manualPositions: { 'c0#1': { x_mm: 5, y_mm: 6 } } };
+  const copy = cloneParts(moved);
+  check('cópia: ids novos e posição manual acompanha a peça', [copy.pieces.some((p) => entry.pieces.some((o) => o.id === p.id)), copy.manualPositions], [false, { [`${copy.pieces[0].id}#1`]: { x_mm: 5, y_mm: 6 } }]);
+  const gridDims = { width_mm: 3000, height_mm: 2400, depth_mm: 550 };
+  const gridSpec = { ...GRID_PRESETS[0].spec, seed: 'original' };
+  const gridPiecesNow = buildGrid({ spec: gridSpec, ...gridDims, thickness_mm: 15 }).pieces.map((p) => ({ ...p, material_id: matId }));
+  const gridCopy = cloneParts({ ...entry, module: gridDims, grid: gridSpec, pieces: gridPiecesNow });
+  const rebuilt = buildGrid({ spec: gridCopy.grid!, ...gridDims, thickness_mm: 15 }).pieces;
+  check('cópia de closet: as peças seguem ligadas à grade nova', [gridCopy.pieces.map((p) => p.id), gridCopy.pieces[0].id === gridPiecesNow[0].id], [rebuilt.map((p) => p.id), false]);
 }
 
 // Medida inviável: alerta e divisória automática.

@@ -11,6 +11,12 @@ export function formatCurrency(value: number): string {
   return currencyFormatter.format(Number.isFinite(value) ? value : 0);
 }
 
+/** Busca sem ligar para acento nem maiúscula; texto vazio acha tudo. */
+export function matchesSearch(query: string, ...fields: (string | null)[]): boolean {
+  const plain = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return plain(fields.filter(Boolean).join(' ')).includes(plain(query.trim()));
+}
+
 export function formatArea(value: number): string {
   return `${(Number.isFinite(value) ? value : 0).toFixed(2)} m²`;
 }

@@ -4,11 +4,20 @@
  * É a única "porta de entrada" do sistema: tudo o mais (materiais, perfil da
  * marcenaria) é um botão daqui ou do topo do editor.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { signOut } from '../lib/auth';
-import { formatCurrency, formatDate } from '../lib/format';
+import { formatCurrency, formatDate, matchesSearch } from '../lib/format';
 import { getFurnitureType } from '../lib/furnitureTypes';
-import { listProjects, listUnreadResponses, markResponsesRead, setProjectStage } from '../lib/projectStorage';
+import {
+  deleteProject,
+  duplicateProject,
+  listProjects,
+  listUnreadResponses,
+  markResponsesRead,
+  renameProject,
+  setProjectStage,
+} from '../lib/projectStorage';
+import { currentTotal } from '../lib/projectTotal';
 import type { UnreadResponse } from '../lib/projectStorage';
 import { STAGES } from '../lib/clientStore';
 import type { ProjectStage } from '../lib/clientStore';
@@ -21,7 +30,9 @@ import { useSession } from '../hooks/useSession';
 import { HelpButton } from './HelpDialog';
 import type { SettingsTab } from './SettingsDialog';
 import { PLAN_DEFS, TRIAL_PROJECTS } from '../lib/plans';
+import { isProjectLimitError } from '../lib/subscription';
 import type { SubscriptionState } from '../lib/subscription';
+import type { Hardware, Material } from '../types';
 
 interface HomeScreenProps {
   /** Há um projeto em andamento na memória (não salvo ou já aberto). */
@@ -32,7 +43,23 @@ interface HomeScreenProps {
   onOpenSettings: (tab: SettingsTab) => void;
   onOpenPlans: () => void;
   subscription: SubscriptionState;
+  /** Catálogo atual, para o preço do card ser o mesmo que o editor mostra. */
+  materials: Material[];
+  hardware: Hardware[];
+  onLimit: () => void;
+  onDuplicated: () => void;
+  onRenamed: (projectId: string, name: string) => void;
+  onDeleted: (projectId: string) => void;
 }
+
+type HomeTab = 'projetos' | 'clientes' | 'agenda' | 'financeiro';
+
+const TAB_HEADINGS: Record<HomeTab, [title: string, subtitle: string]> = {
+  projetos: ['Seus projetos', 'Monte o móvel peça por peça, defina os valores e mostre ao cliente no ambiente dele.'],
+  clientes: ['Clientes', 'Contatos e o que cada um já pediu.'],
+  agenda: ['Agenda', 'Medições, entregas e montagens marcadas.'],
+  financeiro: ['Financeiro', 'O que já entrou e o que falta receber de cada projeto.'],
+};
 
 export function HomeScreen({
   draftName,
@@ -42,13 +69,33 @@ export function HomeScreen({
   onOpenSettings,
   onOpenPlans,
   subscription,
+  materials,
+  hardware,
+  onLimit,
+  onDuplicated,
+  onRenamed,
+  onDeleted,
 }: HomeScreenProps) {
-  const trialLeft = Math.max(TRIAL_PROJECTS - (subscription.trialUsed ?? 0), 0);
+  const trialUsed = Math.min(subscription.trialUsed ?? 0, TRIAL_PROJECTS);
+  const trialLeft = TRIAL_PROJECTS - trialUsed;
   const { session } = useSession();
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [saved, setProjects] = useState<ProjectSummary[]>([]);
+  // Projeto fechado ou perdido fica com o valor combinado; os outros, com o preço de hoje.
+  const projects = useMemo(
+    () =>
+      saved.map((project) =>
+        project.pricing && project.stage !== 'fechado' && project.stage !== 'perdido'
+          ? { ...project, totalCost: currentTotal(project.pricing, materials, hardware) ?? project.totalCost }
+          : project,
+      ),
+    [saved, materials, hardware],
+  );
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'projetos' | 'clientes' | 'agenda' | 'financeiro'>('projetos');
+  const [tab, setTab] = useState<HomeTab>('projetos');
+  const [query, setQuery] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [stageFilter, setStageFilter] = useState<ProjectStage | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
@@ -85,7 +132,7 @@ export function HomeScreen({
   }
 
   async function handleStage(id: string, stage: ProjectStage) {
-    const previous = projects;
+    const previous = saved;
     setProjects((current) => current.map((project) => (project.id === id ? { ...project, stage } : project)));
     try {
       await setProjectStage(id, stage);
@@ -112,6 +159,60 @@ export function HomeScreen({
       cancelled = true;
     };
   }, []);
+
+  async function runAction(id: string, action: () => Promise<void>) {
+    setBusyId(id);
+    setActionError(null);
+    try {
+      await action();
+    } catch (cause) {
+      if (cause instanceof Error && isProjectLimitError(cause)) {
+        onLimit();
+        setActionError('Você chegou no limite de projetos do seu plano.');
+      } else setActionError(cause instanceof Error ? cause.message : 'Não foi possível concluir.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function handleRename(project: ProjectSummary) {
+    const name = window.prompt('Novo nome do projeto', project.name)?.trim();
+    if (!name || name === project.name) return;
+    void runAction(project.id, async () => {
+      await renameProject(project.id, name);
+      setProjects((current) => current.map((item) => (item.id === project.id ? { ...item, name } : item)));
+      onRenamed(project.id, name);
+    });
+  }
+
+  function handleDuplicate(project: ProjectSummary) {
+    if (
+      subscription.plan === 'gratis' &&
+      !window.confirm(`Duplicar "${project.name}"? A cópia conta como mais um projeto do teste grátis.`)
+    )
+      return;
+    void runAction(project.id, async () => {
+      await duplicateProject(project.id, project.totalCost);
+      setProjects(await listProjects());
+      onDuplicated();
+    });
+  }
+
+  function handleDelete(project: ProjectSummary) {
+    const warning = `Excluir "${project.name}" de vez? As peças, os ambientes, a agenda, os pagamentos e o link do cliente vão junto. Não dá para desfazer.`;
+    if (!window.confirm(warning)) return;
+    void runAction(project.id, async () => {
+      await deleteProject(project.id);
+      setProjects((current) => current.filter((item) => item.id !== project.id));
+      onDeleted(project.id);
+    });
+  }
+
+  const shownProjects = projects.filter(
+    (project) =>
+      (stageFilter === null || project.stage === stageFilter) &&
+      matchesSearch(query, project.name, project.clientName, getFurnitureType(project.furnitureType).name),
+  );
 
   // Respostas novas do cliente (aprovou / pediu ajuste). Recarrega ao voltar para a aba.
   useEffect(() => {
@@ -294,9 +395,9 @@ export function HomeScreen({
       <main className="mx-auto max-w-5xl px-6 py-10 max-md:px-4 max-md:py-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Seus projetos</h1>
+            <h1 className="text-2xl font-bold text-slate-900">{TAB_HEADINGS[tab][0]}</h1>
             <p className="mt-1 text-sm text-slate-500">
-              Monte o móvel peça por peça, defina os valores e mostre ao cliente no ambiente dele.
+              {TAB_HEADINGS[tab][1]}
             </p>
           </div>
           <button
@@ -320,7 +421,7 @@ export function HomeScreen({
           >
             <span>
               {trialLeft > 0
-                ? `Teste grátis: você ainda pode criar ${trialLeft} de ${TRIAL_PROJECTS} projetos com todas as funcionalidades.`
+                ? `Teste grátis: ${trialUsed} de ${TRIAL_PROJECTS} projetos usados, com todas as funcionalidades.`
                 : 'Seu teste grátis acabou. Assine um plano para criar novos projetos.'}
             </span>
             <span className="font-semibold">Ver planos →</span>
@@ -380,7 +481,18 @@ export function HomeScreen({
         {tab === 'financeiro' ? <FinancePanel projects={projects} /> : null}
 
         {tab === 'projetos' && projects.length > 0 ? (
-          <div className="mt-5 flex flex-wrap gap-2">
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Buscar por projeto, cliente ou tipo de móvel"
+            aria-label="Buscar projetos"
+            className="mt-5 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+          />
+        ) : null}
+
+        {tab === 'projetos' && projects.length > 0 ? (
+          <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => setStageFilter(null)}
@@ -407,6 +519,10 @@ export function HomeScreen({
 
         {loading ? <p className="mt-8 text-sm text-slate-400">Carregando projetos…</p> : null}
         {error ? <p className="mt-8 text-sm text-red-600">{error}</p> : null}
+        {actionError ? <p className="mt-4 text-sm text-red-600">{actionError}</p> : null}
+        {tab === 'projetos' && projects.length > 0 && shownProjects.length === 0 ? (
+          <p className="mt-6 text-sm text-slate-500">Nenhum projeto encontrado.</p>
+        ) : null}
 
         {tab === 'projetos' && !loading && !error && isSupabaseConfigured && projects.length === 0 ? (
           <div className="mt-8 rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
@@ -417,7 +533,7 @@ export function HomeScreen({
 
         {tab === 'projetos' && projects.length > 0 ? (
           <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {projects.filter((project) => stageFilter === null || project.stage === stageFilter).map((project) => (
+            {shownProjects.map((project) => (
               <li key={project.id} className="flex flex-col rounded-xl border border-slate-200 bg-white shadow-sm transition hover:border-slate-400 hover:shadow">
                 <button
                   type="button"
@@ -451,7 +567,7 @@ export function HomeScreen({
                     <span className="text-xs text-slate-400">{formatDate(project.updatedAt)}</span>
                   </span>
                 </button>
-                <div className="border-t border-slate-100 px-4 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-2">
                   <select
                     value={project.stage}
                     onChange={(event) => void handleStage(project.id, event.target.value as ProjectStage)}
@@ -464,6 +580,17 @@ export function HomeScreen({
                       </option>
                     ))}
                   </select>
+                  <div className="flex gap-2.5 text-xs font-medium text-slate-500 [&>button:disabled]:opacity-40">
+                    <button type="button" disabled={busyId !== null} onClick={() => handleRename(project)} className="hover:text-slate-900">
+                      Renomear
+                    </button>
+                    <button type="button" disabled={busyId !== null} onClick={() => handleDuplicate(project)} className="hover:text-slate-900">
+                      {busyId === project.id ? 'Aguarde…' : 'Duplicar'}
+                    </button>
+                    <button type="button" disabled={busyId !== null} onClick={() => handleDelete(project)} className="text-red-500 hover:text-red-700">
+                      Excluir
+                    </button>
+                  </div>
                 </div>
               </li>
             ))}

@@ -8,7 +8,7 @@ import {
   updateClientRecord,
 } from '../lib/clientStore';
 import type { ClientInput, ClientRecord } from '../lib/clientStore';
-import { formatCurrency } from '../lib/format';
+import { formatCurrency, matchesSearch } from '../lib/format';
 import type { ProjectSummary } from '../lib/projectStorage';
 
 const EMPTY: ClientInput = { name: '', phone: '', email: '', notes: '' };
@@ -25,6 +25,8 @@ export function ClientsPanel({
   const [editing, setEditing] = useState<{ id: string | null; data: ClientInput } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState('');
+  const shown = clients.filter((client) => matchesSearch(query, client.name, client.phone, client.email));
 
   const reload = useCallback(async () => setClients(await listClients()), []);
 
@@ -85,6 +87,17 @@ export function ClientsPanel({
         </button>
       </div>
 
+      {clients.length > 0 ? (
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Buscar por nome, telefone ou e-mail"
+          aria-label="Buscar clientes"
+          className={`${input} mt-4 bg-white`}
+        />
+      ) : null}
+
       {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
 
       {editing ? (
@@ -135,7 +148,8 @@ export function ClientsPanel({
         </div>
       ) : (
         <ul className="mt-6 space-y-3">
-          {clients.map((client) => {
+          {shown.length === 0 && clients.length > 0 ? <li className="text-sm text-slate-500">Nenhum cliente encontrado.</li> : null}
+          {shown.map((client) => {
             const own = projects.filter((project) => project.clientId === client.id);
             const closed = own.filter((project) => project.stage === 'fechado').reduce((sum, p) => sum + p.totalCost, 0);
             return (

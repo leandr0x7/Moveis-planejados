@@ -72,7 +72,7 @@ function drawSheet(doc: jsPDF, sheet: CutSheet, total: number, material: Materia
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.5);
       doc.text(`${placement.widthMm} × ${placement.heightMm}`, x + 1.5, y + 7.5);
-      if (h > 14 && w > 30) doc.text(placement.piece.name.slice(0, 28), x + 1.5, y + 10.8);
+      if (h > 14 && w > 30) doc.text(placement.piece.name.slice(0, Math.floor(w / 1.3)), x + 1.5, y + 10.8);
     } else if (w > 8 && h > 4) {
       doc.setFontSize(5.5);
       doc.text(placement.piece.label, x + 0.8, y + 3);

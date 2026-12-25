@@ -23,7 +23,7 @@ import {
   resolveStructuralThickness,
 } from '../lib/assembly';
 import { LOCAL_HARDWARE, LOCAL_MATERIALS } from '../lib/catalogData';
-import { normalizeStyle } from '../lib/finishes';
+import { differsFromMaterial, getFinish, normalizeStyle, withMaterialColors } from '../lib/finishes';
 import { loadCatalog } from '../lib/catalogStore';
 import { pickDefaultMaterialId, withMaterial } from '../lib/materialPick';
 import { formatCurrency } from '../lib/format';
@@ -300,11 +300,15 @@ export function FurnitureBuilder() {
       .then(setBusiness)
       .catch(() => undefined);
     reloadSubscription();
-    void listClients().then(setClients);
     // Voltando do checkout (outra aba/janela), o plano novo aparece sem recarregar.
     window.addEventListener('focus', reloadSubscription);
     return () => window.removeEventListener('focus', reloadSubscription);
   }, [reloadCatalog, reloadSubscription]);
+
+  // Recarrega ao trocar de tela: o cliente cadastrado na tela inicial já aparece na proposta.
+  useEffect(() => {
+    void listClients().then(setClients);
+  }, [screen]);
 
   // Ctrl+Z desfaz e Ctrl+Shift+Z (ou Ctrl+Y) refaz. Dentro de campos de texto
   // o atalho é deixado para o próprio navegador, que desfaz a digitação.
@@ -379,6 +383,18 @@ export function FurnitureBuilder() {
       }),
     [pieces, module, materials, structuralThickness, manualPositions, frontSpec, gridBuild],
   );
+
+  // Corpo e frentes podem ser de chapas diferentes: cada um se compara com a sua.
+  const materialOf = (roles: PieceRole[]) =>
+    materialLookup.get(pieces.find((piece) => roles.includes(piece.role))?.material_id ?? structuralMaterialId);
+  const bodyMaterial = materialOf(['lateral']);
+  const frontMaterial = materialOf(['porta', 'gaveta_frente']);
+  const hasFronts = pieces.some((piece) => piece.role === 'porta' || piece.role === 'gaveta_frente');
+  const offColor = differsFromMaterial(style.structureFinish, bodyMaterial)
+    ? { part: 'o corpo', finish: style.structureFinish, material: bodyMaterial }
+    : hasFronts && differsFromMaterial(style.frontFinish, frontMaterial)
+      ? { part: 'as frentes', finish: style.frontFinish, material: frontMaterial }
+      : null;
 
   const movedPieceIds = useMemo(() => manuallyMovedPieceIds(manualPositions), [manualPositions]);
 
@@ -537,7 +553,7 @@ export function FurnitureBuilder() {
         unit_price: before.get(piece.id)?.unit_price ?? null,
       }));
     };
-    const gridStyle = normalizeStyle({ ...result.style, decor: false });
+    const gridStyle = withMaterialColors(normalizeStyle({ ...result.style, decor: false }), materialLookup.get(result.materialId));
 
     commit((previous) => {
       if (result.mode === 'replace') {
@@ -1109,6 +1125,19 @@ export function FurnitureBuilder() {
           onOpenSettings={setSettingsTab}
           onOpenPlans={() => setShowPlans(true)}
           subscription={subscription}
+          materials={materials}
+          hardware={hardwareCatalog}
+          onLimit={() => setShowPlans(true)}
+          onDuplicated={reloadSubscription}
+          onRenamed={(id, name) => {
+            if (id === projectId) setProjectName(name);
+          }}
+          onDeleted={(id) => {
+            // O projeto aberto na memória não existe mais: sem isto, salvar daria erro.
+            if (id !== projectId) return;
+            reset(() => INITIAL_PROJECT, 'projeto excluído');
+            setProjectId(null);
+          }}
         />
         {settingsDialog}
         {plansDialog}
@@ -1132,7 +1161,7 @@ export function FurnitureBuilder() {
         initialFurnitureType={furnitureType}
         initialModule={module}
         initialMaterialId={structuralMaterialId || defaultMaterialId}
-        initialStyle={style}
+        initialStyle={openedFromEditor ? style : undefined}
         canCancel
         onCancel={() => {
           setAddingModule(false);
@@ -1244,7 +1273,7 @@ export function FurnitureBuilder() {
             {subscription.plan === 'gratis'
               ? subscription.trialUsed === null
                 ? 'Teste grátis'
-                : `${Math.min(subscription.trialUsed, TRIAL_PROJECTS)}/${TRIAL_PROJECTS} projetos grátis`
+                : `Teste grátis: ${Math.min(subscription.trialUsed, TRIAL_PROJECTS)} de ${TRIAL_PROJECTS} usados`
               : PLAN_DEFS[subscription.plan].name}
           </button>
           <button
@@ -1261,6 +1290,21 @@ export function FurnitureBuilder() {
 
       {saveError ? (
         <p className="border-b border-red-200 bg-red-50 px-5 py-1.5 text-xs text-red-700">{saveError}</p>
+      ) : null}
+
+      {offColor && step !== 'precos' ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-amber-200 bg-amber-50 px-5 py-1.5 text-xs text-amber-800 max-md:px-3">
+          <span>
+            As imagens mostram {offColor.part} em {getFinish(offColor.finish).name}, mas o orçamento usa {offColor.material?.name}.
+          </span>
+          <button
+            type="button"
+            onClick={() => handleChangeStyle(withMaterialColors({ frontFinish: style.frontFinish }, bodyMaterial, frontMaterial))}
+            className="font-semibold underline"
+          >
+            Usar a cor do material
+          </button>
+        </div>
       ) : null}
 
       {step === 'montar' ? (

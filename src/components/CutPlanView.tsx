@@ -153,7 +153,9 @@ export function CutPlanView({ pieces, materials, projectName, onAddExtra }: CutP
             aria-label={`Chapa ${sheet.number}`}
           >
             {sheet.placements.map((placement) => {
-              const fontSize = Math.min(sheet.widthMm / 60, Math.min(placement.widthMm, placement.heightMm) / 3.2);
+              const size = `${placement.widthMm}×${placement.heightMm}`;
+              // Cabe também na largura: em peça estreita o texto saía da peça e da chapa.
+              const fontSize = Math.min(sheet.widthMm / 60, placement.heightMm / 3.2, placement.widthMm / (size.length * 0.62 + 0.8));
               return (
                 <g key={`${placement.piece.label}`}>
                   <rect
@@ -169,7 +171,7 @@ export function CutPlanView({ pieces, materials, projectName, onAddExtra }: CutP
                     <text x={placement.x + fontSize * 0.4} y={placement.y + fontSize * 1.2} fontSize={fontSize} fill="#0f172a">
                       <tspan fontWeight="bold">{placement.piece.label}</tspan>
                       <tspan x={placement.x + fontSize * 0.4} dy={fontSize * 1.15}>
-                        {placement.widthMm}×{placement.heightMm}
+                        {size}
                       </tspan>
                     </text>
                   ) : null}

@@ -316,7 +316,8 @@ export function Furniture3D({
   const target: [number, number, number] = [0, totalHeightM / 2, depthM / 2];
   const cameraPosition: [number, number, number] = [
     biggest * 1.15,
-    totalHeightM * 0.68,
+    // Móvel baixo é visto de cima, senão a gaveta aberta parece fechada.
+    Math.max(totalHeightM * 0.68, Math.min(totalHeightM * 1.5, 1.6)),
     depthM + biggest * 1.9,
   ];
 

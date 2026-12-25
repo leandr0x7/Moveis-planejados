@@ -184,24 +184,64 @@ export function furnitureLiftM(style: FurnitureStyle, furnitureType: FurnitureTy
 // Estilo padrão
 // ---------------------------------------------------------------------------
 
+function plain(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+/** Palavras do nome comercial que não batem com o nome de um acabamento. */
+const FINISH_KEYWORDS: [string, string][] = [
+  ['preto', 'preto'],
+  ['cinza', 'cinza_claro'],
+  ['amadeirado', 'freijo'],
+  ['off', 'off_white'],
+  ['verde', 'verde_salvia'],
+  ['azul', 'azul_petroleo'],
+  ['rosa', 'rosa_po'],
+  ['compensado', 'pinus_claro'],
+  ['pinus', 'pinus_claro'],
+];
+
+/** Acabamento que o NOME do material indica; `null` quando o nome não diz a cor. */
+function knownMaterialFinish(material: Pick<Material, 'name'>): string | null {
+  const name = plain(material.name);
+  const exact = STRUCTURE_FINISHES.filter((finish) => name.includes(plain(finish.name))).sort(
+    (a, b) => b.name.length - a.name.length,
+  )[0];
+  return exact?.id ?? FINISH_KEYWORDS.find(([word]) => name.includes(word))?.[1] ?? null;
+}
+
 /** Acabamento sugerido a partir do nome do material do catálogo. */
 export function finishFromMaterial(material: Pick<Material, 'name' | 'type'> | undefined): string {
   if (!material) return DEFAULT_FINISH_ID;
-  const name = material.name
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '');
+  return knownMaterialFinish(material) ?? (material.type === 'mdp' ? 'freijo' : DEFAULT_FINISH_ID);
+}
 
-  if (name.includes('preto')) return 'preto';
-  if (name.includes('grafite')) return 'grafite';
-  if (name.includes('cinza')) return 'cinza_claro';
-  if (name.includes('nogueira')) return 'nogueira';
-  if (name.includes('freijo')) return 'freijo';
-  if (name.includes('carvalho')) return 'carvalho';
-  if (name.includes('amadeirado')) return 'freijo';
-  if (name.includes('off')) return 'off_white';
-  if (name.includes('branco')) return 'branco';
-  return material.type === 'mdp' ? 'freijo' : DEFAULT_FINISH_ID;
+/** Pinta corpo e frentes na cor do material orçado. Espelho não é chapa: continua espelho. */
+export function withMaterialColors<T extends Partial<FurnitureStyle>>(
+  style: T,
+  structure: Pick<Material, 'name' | 'type'> | undefined,
+  front: Pick<Material, 'name' | 'type'> | undefined = structure,
+): T & Pick<FurnitureStyle, 'structureFinish' | 'frontFinish'> {
+  return {
+    ...style,
+    structureFinish: finishFromMaterial(structure),
+    frontFinish: style.frontFinish === 'espelho' ? 'espelho' : finishFromMaterial(front),
+  };
+}
+
+/** Distância em RGB a partir da qual duas cores são claramente diferentes para o cliente. */
+const COLOR_DIFFERENCE = 60;
+
+/** True quando a cor mostrada não é a do material orçado (ignora material sem cor no nome). */
+export function differsFromMaterial(finishId: string, material: Pick<Material, 'name'> | undefined): boolean {
+  const expected = material ? knownMaterialFinish(material) : null;
+  if (!expected || finishId === 'espelho') return false;
+  const rgb = (id: string) => [1, 3, 5].map((at) => parseInt(getFinish(id).color.slice(at, at + 2), 16));
+  const [a, b] = [rgb(finishId), rgb(expected)];
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > COLOR_DIFFERENCE;
 }
 
 export const BASE_STYLE: FurnitureStyle = {

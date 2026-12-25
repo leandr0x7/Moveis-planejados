@@ -12,6 +12,7 @@
  */
 import {
   DOOR_GAP_MM,
+  MAX_DRAWER_WIDTH_MM,
   MAX_HINGED_DOOR_WIDTH_MM,
   MAX_SLIDING_DOOR_WIDTH_MM,
   ROLE_ORIENTATION,
@@ -261,7 +262,7 @@ function buildConnectionPoints(
 
 /**
  * Alertas de uso: a peça encaixa, mas o móvel não funciona bem — prateleira que
- * enverga e porta larga demais. Olha as posições finais, então vale também para
+ * enverga, porta e gaveta largas demais. Olha as posições finais, então vale também para
  * grade, peça avulsa e peça arrastada. Um aviso por peça, não por unidade.
  */
 export function feasibilityWarnings(
@@ -295,6 +296,10 @@ export function feasibilityWarnings(
         const missing = dividersNeeded(span, thickness);
         report(item, span, `${item.pieceName}: ${span}mm sem apoio pode envergar (limite de ${limit}mm em ${thickness}mm). Adicione ${missing} divisória${missing > 1 ? 's' : ''} ou use chapa mais grossa.`);
       }
+    }
+    if (item.role === 'gaveta_frente' && item.frontWidth_mm > MAX_DRAWER_WIDTH_MM) {
+      const width = Math.round(item.frontWidth_mm);
+      report(item, width, `${item.pieceName}: ${width}mm de largura (limite de ${MAX_DRAWER_WIDTH_MM}mm) torce na corrediça e emperra. Divida em dois módulos ou em gavetas lado a lado.`);
     }
     if (item.role === 'porta') {
       const width = Math.round(item.frontWidth_mm);

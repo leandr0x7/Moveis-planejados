@@ -17,8 +17,11 @@ import { isStage } from './clientStore';
 import type { ProjectStage } from './clientStore';
 import { parseGrid } from './gridCabinet';
 import type { GridSpec } from './gridCabinet';
-import { parseExtraModules } from './modules';
+import { normalizeStyle } from './finishes';
+import { getFurnitureType } from './furnitureTypes';
+import { cloneParts, orderedModules, parseExtraModules } from './modules';
 import type { ExtraModulesRecord } from './modules';
+import type { PricingInputs } from './projectTotal';
 import { normalizeTerms } from './terms';
 import type { CommercialTerms } from './terms';
 import { buildPresentationSnapshot, generateShareToken, shareUrlFor } from './presentation';
@@ -50,6 +53,8 @@ export interface ProjectSummary {
   updatedAt: string;
   stage: ProjectStage;
   clientId: string | null;
+  /** O que é preciso para recalcular o preço; `null` se o banco não devolveu as peças. */
+  pricing: PricingInputs | null;
 }
 
 export interface SaveProjectParams {
@@ -146,12 +151,67 @@ function assertPieceIdsAreUuid(pieces: FurniturePiece[]) {
   }
 }
 
+type Row = Record<string, unknown>;
+
+function pieceFromRow(row: Row): FurniturePiece {
+  return {
+    id: row.id as string,
+    name: row.name as string,
+    role: row.role as FurniturePiece['role'],
+    width_mm: Number(row.width_mm),
+    height_mm: Number(row.height_mm),
+    depth_mm: Number(row.depth_mm),
+    material_id: row.material_id as string,
+    quantity: Number(row.quantity),
+    unit_price: row.unit_price === null || row.unit_price === undefined ? null : Number(row.unit_price),
+  };
+}
+
+function hardwareFromRow(row: Row): HardwareSelection {
+  return { hardware_id: row.hardware_id as string, quantity: Number(row.quantity) };
+}
+
+function pricingFromRow(row: Row): PricingInputs | null {
+  if (!Array.isArray(row.project_components)) return null;
+  const furnitureType = row.furniture_type as FurnitureTypeId;
+  const extra = parseExtraModules(row.extra_modules);
+  const styled = (style: unknown, type: FurnitureTypeId) =>
+    normalizeStyle(style as Partial<FurnitureStyle> | null, getFurnitureType(type).defaultStyle);
+  return {
+    modules: orderedModules(
+      {
+        id: extra?.activeId ?? 'm-1',
+        name: extra?.activeName ?? '',
+        furnitureType,
+        module: {
+          width_mm: Number(row.module_width_mm),
+          height_mm: Number(row.module_height_mm),
+          depth_mm: Number(row.module_depth_mm),
+        },
+        structuralMaterialId: '',
+        manualPositions: {},
+        style: styled(row.style, furnitureType),
+        pieces: (row.project_components as Row[]).map(pieceFromRow),
+        grid: parseGrid(row.grid),
+      },
+      (extra?.others ?? []).map((entry) => ({ ...entry, style: styled(entry.style, entry.furnitureType) })),
+      extra?.activeSlot ?? 0,
+    ),
+    hardwareSelections: ((row.project_hardware as Row[] | null) ?? []).map(hardwareFromRow),
+    extras: (row.quote_extras as QuoteExtra[] | null) ?? [],
+    profitMarginPercent: Number(row.profit_margin_percent ?? 30),
+  };
+}
+
 export async function listProjects(): Promise<ProjectSummary[]> {
   const base = 'id, name, client_name, total_cost, furniture_type, updated_at, created_at';
   let response: { data: Record<string, unknown>[] | null; error: { message: string } | null } = await client()
     .from('projects')
-    .select(`${base}, stage, client_id`)
-    .order('updated_at', { ascending: false });
+    .select(
+      `${base}, stage, client_id, module_width_mm, module_height_mm, module_depth_mm, profit_margin_percent, quote_extras, style, grid, extra_modules, project_components(*), project_hardware(hardware_id, quantity)`,
+    )
+    .order('updated_at', { ascending: false })
+    .order('created_at', { referencedTable: 'project_components' });
   // Banco sem a fase7.sql: lista sem funil, como antes.
   if (response.error) {
     response = await client().from('projects').select(base).order('updated_at', { ascending: false });
@@ -169,6 +229,7 @@ export async function listProjects(): Promise<ProjectSummary[]> {
     totalCost: Number(row.total_cost ?? 0),
     furnitureType: row.furniture_type as FurnitureTypeId,
     updatedAt: (row.updated_at as string | null) ?? (row.created_at as string),
+    pricing: pricingFromRow(row),
   }));
 }
 
@@ -190,7 +251,8 @@ export async function saveProject(params: SaveProjectParams): Promise<SaveProjec
     structural_material_id: UUID_PATTERN.test(params.structuralMaterialId)
       ? params.structuralMaterialId
       : null,
-    profit_margin_percent: params.profitMarginPercent,
+    // O banco recusa lucro negativo; o cálculo já trata como 0.
+    profit_margin_percent: Math.max(params.profitMarginPercent, 0),
     total_cost: Number(params.totalCost.toFixed(2)),
     manual_positions: params.manualPositions,
     quote_extras: params.quoteExtras,
@@ -395,21 +457,8 @@ export async function loadProject(projectId: string): Promise<LoadedProject> {
     },
     structuralMaterialId: (project.structural_material_id as string | null) ?? '',
     profitMarginPercent: Number(project.profit_margin_percent ?? 30),
-    pieces: (componentsResponse.data ?? []).map((row) => ({
-      id: row.id as string,
-      name: row.name as string,
-      role: row.role as FurniturePiece['role'],
-      width_mm: Number(row.width_mm),
-      height_mm: Number(row.height_mm),
-      depth_mm: Number(row.depth_mm),
-      material_id: row.material_id as string,
-      quantity: Number(row.quantity),
-      unit_price: row.unit_price === null || row.unit_price === undefined ? null : Number(row.unit_price),
-    })),
-    hardwareSelections: (hardwareResponse.data ?? []).map((row) => ({
-      hardware_id: row.hardware_id as string,
-      quantity: Number(row.quantity),
-    })),
+    pieces: (componentsResponse.data ?? []).map(pieceFromRow),
+    hardwareSelections: (hardwareResponse.data ?? []).map(hardwareFromRow),
     manualPositions: (project.manual_positions as ManualPlacementMap | null) ?? {},
     scenes,
     quoteExtras: (project.quote_extras as QuoteExtra[] | null) ?? [],
@@ -421,6 +470,66 @@ export async function loadProject(projectId: string): Promise<LoadedProject> {
     extraModules: parseExtraModules(project.extra_modules),
     style: (project.style as Partial<FurnitureStyle> | null) ?? null,
   };
+}
+
+/** Copia o projeto inteiro (menos agenda, pagamentos e links) e devolve o id da cópia. */
+export async function duplicateProject(projectId: string, totalCost: number): Promise<string> {
+  const source = await loadProject(projectId);
+  const result = await saveProject({
+    ...source,
+    ...cloneParts(source),
+    projectId: null,
+    name: `${source.name} (cópia)`,
+    totalCost,
+    clientId: source.clientId ?? undefined,
+    terms: source.terms ?? undefined,
+    extraModules: source.extraModules
+      ? { ...source.extraModules, others: source.extraModules.others.map(cloneParts) }
+      : undefined,
+    style: normalizeStyle(source.style, getFurnitureType(source.furnitureType).defaultStyle),
+  });
+  return result.projectId;
+}
+
+export async function renameProject(projectId: string, name: string): Promise<void> {
+  const { error } = await client().from('projects').update({ name }).eq('id', projectId);
+  if (error) throw new Error(error.message);
+}
+
+/** Apaga o projeto; peças, ambientes, agenda, pagamentos e links saem junto (cascade no banco). */
+export async function deleteProject(projectId: string): Promise<void> {
+  const { data, error } = await client().from('projects').delete().eq('id', projectId).select('id');
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error('Não foi possível excluir este projeto.');
+}
+
+export interface ActiveShare {
+  token: string;
+  createdAt: string;
+  inPortfolio: boolean;
+}
+
+/** Links do cliente que ainda funcionam, do mais novo para o mais antigo. */
+export async function listActiveShares(projectId: string): Promise<ActiveShare[]> {
+  const { data, error } = await client()
+    .from('project_shares')
+    .select('token, created_at, in_portfolio')
+    .eq('project_id', projectId)
+    .eq('revoked', false)
+    .order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => ({
+    token: row.token as string,
+    createdAt: row.created_at as string,
+    inPortfolio: Boolean(row.in_portfolio),
+  }));
+}
+
+/** Tira o link do ar: o cliente deixa de abrir a proposta. */
+export async function revokeShare(token: string): Promise<void> {
+  const { data, error } = await client().from('project_shares').update({ revoked: true }).eq('token', token).select('token');
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error('Não foi possível despublicar este link.');
 }
 
 export interface PublishParams {

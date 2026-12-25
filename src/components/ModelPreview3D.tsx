@@ -51,7 +51,7 @@ export function ModelPreview3D({ assembly3d, style, furnitureType }: ModelPrevie
           fov={36}
           near={0.05}
           far={100}
-          position={[biggest * 1.05, totalHeight * 0.68, depthM + biggest * 1.55]}
+          position={[biggest * 1.05, Math.max(totalHeight * 0.68, Math.min(totalHeight * 1.5, 1.6)), depthM + biggest * 1.55]}
         />
         <OrbitControls
           makeDefault
