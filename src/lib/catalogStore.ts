@@ -86,40 +86,6 @@ async function requireUserId(): Promise<string> {
   return data.user.id;
 }
 
-/**
- * Material padrão de um projeto NOVO. Prefere um material-base de estrutura
- * (MDF/MDP branco de 15–18mm), não o item que o usuário acabou de cadastrar.
- * Antes caía em `materials[0]`, que — por "próprios primeiro" — virava o último
- * material criado: configuração silenciosa que o documento apontou.
- */
-export function pickDefaultMaterialId(materials: Material[]): string {
-  if (materials.length === 0) return '';
-  const base = materials.filter((item) => !item.owner_id);
-  const pool = base.length > 0 ? base : materials;
-  const preferred =
-    pool.find((item) => /branco/i.test(item.name) && item.thickness_mm >= 15 && item.thickness_mm <= 18) ??
-    pool.find((item) => item.thickness_mm >= 15 && item.thickness_mm <= 18) ??
-    pool[0];
-  return preferred?.id ?? materials[0]?.id ?? '';
-}
-
-/**
- * Material do FUNDO (costas): o fundo não é estrutural e, na prática da oficina,
- * sai em chapa fina (6mm), bem mais barata que os 15–18mm da estrutura. Procura
- * uma chapa de até 6mm (preferindo MDF); se não houver nenhuma fina no catálogo,
- * devolve '' e o fundo continua no material da estrutura (comportamento antigo).
- */
-export function pickBackMaterialId(materials: Material[]): string {
-  const thin = materials.filter((item) => item.thickness_mm > 0 && item.thickness_mm <= 6);
-  if (thin.length === 0) return '';
-  const preferred =
-    thin.find((item) => !item.owner_id && item.type === 'mdf') ??
-    thin.find((item) => !item.owner_id) ??
-    thin.find((item) => item.type === 'mdf') ??
-    thin[0];
-  return preferred?.id ?? '';
-}
-
 export async function loadCatalog(): Promise<LoadedCatalog> {
   if (isSupabaseConfigured && supabase) {
     const [materials, hardware] = await Promise.all([

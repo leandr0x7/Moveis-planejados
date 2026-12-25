@@ -10,6 +10,7 @@ import type { DrawingReading } from '../lib/aiLayout';
 import { computeCutPlan } from '../lib/cutPlan';
 import { formatCurrency } from '../lib/format';
 import { CELL_LABELS, GRID_PRESETS, buildGrid, wallToSpec } from '../lib/gridCabinet';
+import { structuralMaterials, withMaterial } from '../lib/materialPick';
 import { readPhotoFile } from '../lib/photo';
 import type { CellType, GridCell, GridColumn, GridSpec } from '../lib/gridCabinet';
 import type { FurniturePiece, FurnitureStyle, Material, ModuleDimensions } from '../types';
@@ -130,16 +131,19 @@ export function GridEditor({ mode, materials, initial, defaultMaterialId, initia
 
   const summary = useMemo(() => {
     if (build.errors.length > 0 || !material) return null;
-    const pieces: FurniturePiece[] = build.pieces.map((piece) => ({ ...piece, material_id: material.id }));
-    const plan = computeCutPlan(pieces, [material]);
+    const pieces: FurniturePiece[] = build.pieces.map((piece) => withMaterial(piece, materials, material.id));
+    const plan = computeCutPlan(pieces, materials);
+    const used = materials
+      .map((item) => ({ item, count: plan.sheets.filter((sheet) => sheet.materialId === item.id).length }))
+      .filter((entry) => entry.count > 0);
     return {
       pieceCount: pieces.reduce((sum, piece) => sum + piece.quantity, 0),
-      sheets: plan.sheets.length,
-      cost: plan.sheets.length * material.cost_per_sheet,
+      sheets: used.map((entry) => `${entry.count} chapa(s) de ${entry.item.name}`).join(' + '),
+      cost: used.reduce((sum, entry) => sum + entry.count * entry.item.cost_per_sheet, 0),
       edging: plan.edgingMeters,
       unplaced: plan.unplaced.length,
     };
-  }, [build, material]);
+  }, [build, material, materials]);
 
   function patchColumn(index: number, patch: Partial<DraftColumn>) {
     setColumns((current) => current.map((column, i) => (i === index ? { ...column, ...patch } : column)));
@@ -246,7 +250,7 @@ export function GridEditor({ mode, materials, initial, defaultMaterialId, initia
             <label className="mt-3 block text-xs font-medium text-slate-600">
               Material da estrutura
               <select value={materialId} onChange={(event) => setMaterialId(event.target.value)} className={`${input} mt-1`}>
-                {materials.map((item) => (
+                {structuralMaterials(materials, materialId).map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}
                   </option>
@@ -485,7 +489,7 @@ export function GridEditor({ mode, materials, initial, defaultMaterialId, initia
           {summary ? (
             <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
               <p>
-                <strong>{summary.pieceCount}</strong> peças · <strong>{summary.sheets}</strong> chapa(s) de {material?.name} · fita de borda{' '}
+                <strong>{summary.pieceCount}</strong> peças · {summary.sheets} · fita de borda{' '}
                 <strong>{summary.edging.toFixed(1).replace('.', ',')} m</strong>
               </p>
               <p className="mt-1">

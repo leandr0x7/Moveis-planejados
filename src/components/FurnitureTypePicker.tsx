@@ -11,6 +11,7 @@ import { computeAssembly, resolveStructuralThickness } from '../lib/assembly';
 import { computeAssembly3D } from '../lib/assembly3d';
 import { analyzeReferenceImage } from '../lib/aiReference';
 import { finishFromMaterial, normalizeStyle } from '../lib/finishes';
+import { structuralMaterials, withMaterial } from '../lib/materialPick';
 import { readPhotoFile } from '../lib/photo';
 import {
   FURNITURE_FAMILIES,
@@ -127,9 +128,8 @@ export function FurnitureTypePicker({
   const previewAssembly = useMemo(() => {
     if (preview.length === 0) return null;
     const pieces: FurniturePiece[] = preview.map((piece, index) => ({
-      ...piece,
+      ...withMaterial(piece, materials, materialId),
       id: `preview-${index}`,
-      material_id: materialId,
     }));
     const assembly = computeAssembly(pieces, module, materials, {
       thicknessMm: resolveStructuralThickness(pieces, materials, thickness),
@@ -530,7 +530,7 @@ export function FurnitureTypePicker({
               onChange={(event) => handleSelectMaterial(event.target.value)}
               className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-sm outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-200"
             >
-              {materials.map((item) => (
+              {structuralMaterials(materials, materialId).map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name} ({item.thickness_mm}mm)
                 </option>

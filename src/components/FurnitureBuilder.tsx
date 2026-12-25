@@ -24,7 +24,8 @@ import {
 } from '../lib/assembly';
 import { LOCAL_HARDWARE, LOCAL_MATERIALS } from '../lib/catalogData';
 import { normalizeStyle } from '../lib/finishes';
-import { loadCatalog, pickBackMaterialId, pickDefaultMaterialId } from '../lib/catalogStore';
+import { loadCatalog } from '../lib/catalogStore';
+import { pickDefaultMaterialId, withMaterial } from '../lib/materialPick';
 import { formatCurrency } from '../lib/format';
 import {
   ROLE_LABELS,
@@ -329,15 +330,6 @@ export function FurnitureBuilder() {
   const materialLookup = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
   // Material padrão de projeto novo: base de estrutura, não o último cadastrado.
   const defaultMaterialId = useMemo(() => pickDefaultMaterialId(materials), [materials]);
-  // Material do fundo (costas): chapa fina de 6mm, se houver; senão '', e o fundo
-  // continua no material da estrutura.
-  const backMaterialId = useMemo(() => pickBackMaterialId(materials), [materials]);
-  // Decide o material de cada peça ao materializar um módulo: fundo em 6mm, resto na estrutura.
-  const materialForRole = useCallback(
-    (role: FurniturePiece['role'], structuralId: string) =>
-      role === 'fundo' && backMaterialId ? backMaterialId : structuralId,
-    [backMaterialId],
-  );
 
   const structuralThickness = useMemo(
     () =>
@@ -473,9 +465,8 @@ export function FurnitureBuilder() {
         grid: null,
         pieces: setup.generatePieces
           ? buildTemplatePieces(setup.furnitureType, setup.module, thickness).map((template) => ({
-              ...template,
+              ...withMaterial(template, materials, setup.materialId),
               id: generateId(),
-              material_id: materialForRole(template.role, setup.materialId),
             }))
           : [],
       }));
@@ -534,8 +525,7 @@ export function FurnitureBuilder() {
     const makePieces = (previousPieces: FurniturePiece[]): FurniturePiece[] => {
       const before = new Map(previousPieces.map((piece) => [piece.id, piece]));
       return build.pieces.map((piece) => ({
-        ...piece,
-        material_id: before.get(piece.id)?.material_id ?? materialForRole(piece.role, result.materialId),
+        ...withMaterial(piece, materials, result.materialId, before.get(piece.id)?.material_id),
         unit_price: before.get(piece.id)?.unit_price ?? null,
       }));
     };
@@ -609,9 +599,8 @@ export function FurnitureBuilder() {
         style: setup.style,
         grid: null,
         pieces: templates.map((template) => ({
-          ...template,
+          ...withMaterial(template, materials, setup.materialId),
           id: generateId(),
-          material_id: materialForRole(template.role, setup.materialId),
         })),
         manualPositions: {},
       };

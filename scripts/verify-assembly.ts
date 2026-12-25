@@ -60,7 +60,8 @@ import { GRID_PRESETS, buildGrid, resolveSizes, wallToSpec } from '../src/lib/gr
 import { parsePiecesCsv } from '../src/lib/importPieces';
 import { buildCutPlanDxf } from '../src/lib/cutPlanDxf';
 import { computeCutPlan, cutListCsv, edgingMmFor } from '../src/lib/cutPlan';
-import { LOCAL_HARDWARE } from '../src/lib/catalogData';
+import { LOCAL_HARDWARE, LOCAL_MATERIALS } from '../src/lib/catalogData';
+import { pickDefaultMaterialId, structuralMaterials, withMaterial } from '../src/lib/materialPick';
 import { hingesPerDoor, suggestHardware } from '../src/lib/hardwareSuggest';
 import { summarizeProject } from '../src/lib/finance';
 import { activateSlot, describeModules, flattenPieces, orderedModules } from '../src/lib/modules';
@@ -980,6 +981,30 @@ check('valor fora da tabela não vira plano nenhum', matchPlanFromCharge(12.34),
   check('desenho: as 4 gavetas da coluna 1 e a 1 da coluna 2 viram 5', drawingBuild.drawerCount, 5);
   check('desenho: última coluna e última célula ficam "auto"', [fromDrawing.columns[1].width_mm, fromDrawing.columns[0].cells[3].height_mm], [null, null]);
   check('grade: "auto" divide o resto e a soma fecha', resolveSizes(1000, [null, 400, null], 100, 'C').sizes.reduce((a, b) => a + b, 0), 1000);
+}
+
+// Fundo em chapa fina: material e espessura andam juntos.
+{
+  const structural = 'mat-mdf-branco-15';
+  const made = buildTemplatePieces('armario_2_portas', module, 15).map((template, index) => ({
+    ...withMaterial(template, LOCAL_MATERIALS, structural),
+    id: `f${index}`,
+  }));
+  const back = made.find((piece) => piece.role === 'fundo');
+  check('fundo sai no MDF 6mm, com 6mm de espessura', [back?.material_id, back?.depth_mm], ['mat-mdf-branco-6', 6]);
+  check(
+    'resto do móvel continua na estrutura de 15mm',
+    made.filter((piece) => piece.role !== 'fundo').every((piece) => piece.material_id === structural && piece.depth_mm === 15),
+    true,
+  );
+  const plan = computeCutPlan(made, LOCAL_MATERIALS);
+  check('plano de corte separa a chapa de 6mm', plan.sheets.some((sheet) => sheet.materialId === 'mat-mdf-branco-6'), true);
+  const fundo = { role: 'fundo' as const, depth_mm: 15 };
+  check('peça que já tinha material mantém o dela', withMaterial(fundo, LOCAL_MATERIALS, structural, 'mat-mdf-preto-18'), { role: 'fundo', depth_mm: 18, material_id: 'mat-mdf-preto-18' });
+  const semFina = LOCAL_MATERIALS.filter((item) => item.thickness_mm > 6);
+  check('sem chapa fina, fundo fica na estrutura', withMaterial(fundo, semFina, structural).material_id, structural);
+  check('material padrão não muda com o catálogo maior', pickDefaultMaterialId(LOCAL_MATERIALS), structural);
+  check('chapa de 6mm não é oferecida como estrutura', structuralMaterials(LOCAL_MATERIALS, structural).some((item) => item.thickness_mm <= 6), false);
 }
 
 // Condições comerciais.
