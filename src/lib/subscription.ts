@@ -20,8 +20,8 @@ export interface SubscriptionState {
   /** true quando o usuário é convidado de equipe (não é dono da assinatura). */
   isTeamMember: boolean;
   limits: PlanLimits;
-  /** Projetos já criados no teste grátis (apagar não devolve). */
-  trialUsed: number;
+  /** Projetos já criados no teste grátis (apagar não devolve). `null` = ainda não se sabe: não mostrar número. */
+  trialUsed: number | null;
   email: string | null;
 }
 
@@ -32,7 +32,7 @@ export const GRATIS_SUBSCRIPTION: SubscriptionState = {
   currentPeriodEnd: null,
   isTeamMember: false,
   limits: PLAN_LIMITS.gratis,
-  trialUsed: 0,
+  trialUsed: null,
   email: null,
 };
 
@@ -72,7 +72,7 @@ export async function loadSubscription(): Promise<SubscriptionState> {
     data?.status === 'active' && (!data.current_period_end || new Date(data.current_period_end as string) > new Date());
   const plan = (active && (data.plan as PlanId)) || 'gratis';
 
-  const { data: trial } = await supabase
+  const { data: trial, error: trialError } = await supabase
     .from('trial_usage')
     .select('projects_created')
     .eq('user_id', auth.user.id)
@@ -85,7 +85,7 @@ export async function loadSubscription(): Promise<SubscriptionState> {
     currentPeriodEnd: (data?.current_period_end as string | null | undefined) ?? null,
     isTeamMember: Boolean(membership),
     limits: PLAN_LIMITS[plan],
-    trialUsed: (trial?.projects_created as number | undefined) ?? 0,
+    trialUsed: trialError ? null : ((trial?.projects_created as number | undefined) ?? 0),
     email: auth.user.email ?? null,
   };
 }

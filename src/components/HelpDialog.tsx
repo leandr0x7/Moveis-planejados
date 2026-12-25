@@ -83,7 +83,7 @@ const TOPICS: HelpTopic[] = [
       'Cada peça mostra o custo do material. Digite o preço de venda no campo da peça, ou deixe em branco para o sistema somar a margem.',
       'Ajuste a margem de lucro geral e o desconto, se quiser.',
       'Adicione extras (frete, instalação, mão de obra) com o botão de extras.',
-      'Em Ferragens, o sistema sugere dobradiças, corrediças, puxadores, suportes e fita de borda pelo seu projeto. Confira e clique em "Aplicar ao orçamento".',
+      'Em Ferragens, o sistema sugere dobradiças, corrediças, puxadores, suportes e fita de borda pelo seu projeto. Elas já entram no total e acompanham as peças. Se você mudar a lista à mão, use "Recalcular pelas peças" quando alterar o móvel.',
       'Confira o total no rodapé antes de seguir para o ambiente.',
     ],
     tips: [

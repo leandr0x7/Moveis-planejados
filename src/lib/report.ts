@@ -183,6 +183,16 @@ export interface BuildReportParams {
 }
 
 /**
+ * "Valor inclui…" só com o que está no orçamento: prometer montagem ou ferragem
+ * que não foi cobrada vira prejuízo do marceneiro.
+ */
+function describeInclusions(hasHardware: boolean, extras: QuoteExtra[]): string {
+  const hasInstall = extras.some((extra) => extra.value > 0 && /montagem|instala/i.test(extra.label));
+  const items = ['material', ...(hasHardware ? ['ferragens'] : []), 'corte sob medida', ...(hasInstall ? ['montagem do móvel'] : [])];
+  return `Valor inclui ${new Intl.ListFormat('pt-BR').format(items)}.`;
+}
+
+/**
  * Descreve a composição do móvel: "2 portas · 3 prateleiras · 1 fundo".
  */
 export function describeComposition(pieces: FurniturePiece[]): string {
@@ -432,7 +442,7 @@ export function buildReport(params: BuildReportParams): ReportModel {
       notes: [
         // Com condições comerciais, a validade já está lá.
         ...(terms ? [] : [`Proposta válida por ${validityDays} dias.`]),
-        'Valor inclui material, ferragens, corte sob medida e montagem do móvel.',
+        describeInclusions(budget.totalHardwareCost > 0, extras),
         'As imagens são simulações do móvel no seu ambiente; pode haver pequena variação de tonalidade do material.',
       ],
       business,

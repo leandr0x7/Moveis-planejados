@@ -14,7 +14,7 @@
  * torna qualquer ação reversível por Ctrl+Z / botão Desfazer — inclusive os
  * ajustes dos ambientes e dos preços.
  */
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   clearManualPositionsForPiece,
   computeAssembly,
@@ -131,7 +131,8 @@ interface ProjectState {
   pieces: FurniturePiece[];
   /** Móvel em grade (closet): descreve colunas e células; as peças saem dela. */
   grid: GridSpec | null;
-  hardwareSelections: HardwareSelection[];
+  /** `null` = automático: segue as ferragens sugeridas pelas peças até o usuário mexer nelas. */
+  hardwareSelections: HardwareSelection[] | null;
   manualPositions: ManualPlacementMap;
   scenes: AmbienteScene[];
   quoteExtras: QuoteExtra[];
@@ -149,7 +150,7 @@ const INITIAL_PROJECT: ProjectState = {
   structuralMaterialId: '',
   pieces: [],
   grid: null,
-  hardwareSelections: [],
+  hardwareSelections: null,
   manualPositions: {},
   scenes: [],
   quoteExtras: [],
@@ -234,7 +235,7 @@ export function FurnitureBuilder() {
     structuralMaterialId,
     pieces,
     grid,
-    hardwareSelections,
+    hardwareSelections: chosenHardware,
     manualPositions,
     scenes,
     quoteExtras,
@@ -401,6 +402,13 @@ export function FurnitureBuilder() {
     () => suggestHardware(allModules, hardwareCatalog, materials),
     [allModules, hardwareCatalog, materials],
   );
+  // Ferragens entram no orçamento sozinhas, em qualquer aba, e acompanham as peças.
+  // A primeira mudança manual (adicionar, remover, recalcular) congela a lista.
+  const autoHardware = useMemo<HardwareSelection[]>(
+    () => hardwareSuggestions.map(({ hardware_id, quantity }) => ({ hardware_id, quantity })),
+    [hardwareSuggestions],
+  );
+  const hardwareSelections = chosenHardware ?? autoHardware;
 
   const quote = useMemo(
     () =>
@@ -646,7 +654,7 @@ export function FurnitureBuilder() {
           module: loaded.module,
           structuralMaterialId: loaded.structuralMaterialId,
           pieces: loaded.pieces,
-          hardwareSelections: loaded.hardwareSelections,
+          hardwareSelections: loaded.hardwareSelections.length > 0 ? loaded.hardwareSelections : null,
           manualPositions: loaded.manualPositions,
           scenes: loaded.scenes,
           quoteExtras: loaded.quoteExtras,
@@ -819,24 +827,25 @@ export function FurnitureBuilder() {
       hardwareCatalog.find((item) => item.id === candidate.hardware_id)?.name ?? 'ferragem';
 
     commit((previous) => {
-      const existingIndex = previous.hardwareSelections.findIndex(
+      const current = previous.hardwareSelections ?? autoHardware;
+      const existingIndex = current.findIndex(
         (selection) => selection.hardware_id === candidate.hardware_id,
       );
       if (existingIndex >= 0) {
-        const next = [...previous.hardwareSelections];
+        const next = [...current];
         next[existingIndex] = {
           ...next[existingIndex],
           quantity: next[existingIndex].quantity + candidate.quantity,
         };
         return { ...previous, hardwareSelections: next };
       }
-      return { ...previous, hardwareSelections: [...previous.hardwareSelections, candidate] };
+      return { ...previous, hardwareSelections: [...current, candidate] };
     }, `adicionar ${hardwareName}`);
   }
 
   function handleApplyHardware(suggestions: HardwareSuggestion[]) {
     commit((previous) => {
-      const byId = new Map(previous.hardwareSelections.map((selection) => [selection.hardware_id, selection]));
+      const byId = new Map((previous.hardwareSelections ?? autoHardware).map((selection) => [selection.hardware_id, selection]));
       for (const item of suggestions) byId.set(item.hardware_id, { hardware_id: item.hardware_id, quantity: item.quantity });
       return { ...previous, hardwareSelections: [...byId.values()] };
     }, 'aplicar ferragens sugeridas');
@@ -847,38 +856,13 @@ export function FurnitureBuilder() {
     commit(
       (previous) => ({
         ...previous,
-        hardwareSelections: previous.hardwareSelections.filter(
+        hardwareSelections: (previous.hardwareSelections ?? autoHardware).filter(
           (selection) => selection.hardware_id !== hardwareId,
         ),
       }),
       `remover ${hardwareName}`,
     );
   }
-
-  // Ferragens entram no orçamento sozinhas: ao chegar em "Preços" pela primeira
-  // vez num projeto sem ferragem nenhuma, as sugeridas (dobradiças, corrediças,
-  // puxadores…) já são aplicadas, para o total não sair errado por esquecimento.
-  // Roda uma vez por projeto; se o usuário remover alguma, não volta a inserir.
-  const hardwareAutoAppliedFor = useRef<string | null | undefined>(undefined);
-  useEffect(() => {
-    if (step !== 'precos') return;
-    if (hardwareAutoAppliedFor.current === projectId) return;
-    if (hardwareSuggestions.length === 0) return; // ainda sem peças/sugestões
-    hardwareAutoAppliedFor.current = projectId;
-    // Só preenche quando ainda não há ferragem: o updater devolve o estado
-    // anterior nos demais casos, então não sobrescreve o que o usuário mexeu
-    // nem gera uma entrada de desfazer.
-    commit((previous) => {
-      if (previous.hardwareSelections.length > 0) return previous;
-      return {
-        ...previous,
-        hardwareSelections: hardwareSuggestions.map((item) => ({
-          hardware_id: item.hardware_id,
-          quantity: item.quantity,
-        })),
-      };
-    }, 'ferragens sugeridas');
-  }, [step, projectId, hardwareSuggestions, commit]);
 
   function handleAddExtra(label: string, value: number) {
     commit(
@@ -1041,6 +1025,8 @@ export function FurnitureBuilder() {
 
     setProjectId(result.projectId);
     setSavedAt(new Date().toISOString());
+    // Aqui, e não no botão Salvar: publicar o link também cria projeto e gasta o teste grátis.
+    reloadSubscription();
 
     // As fotos que subiram ganharam caminho no Storage; guardar isso evita
     // reenviar a mesma imagem no próximo salvamento.
@@ -1061,7 +1047,6 @@ export function FurnitureBuilder() {
     setSaveError(null);
     try {
       await persistProject();
-      reloadSubscription();
     } catch (cause) {
       const limit = cause instanceof Error && isProjectLimitError(cause);
       if (limit) setShowPlans(true);
@@ -1257,7 +1242,9 @@ export function FurnitureBuilder() {
             className="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
           >
             {subscription.plan === 'gratis'
-              ? `${Math.min(subscription.trialUsed, TRIAL_PROJECTS)}/${TRIAL_PROJECTS} projetos grátis`
+              ? subscription.trialUsed === null
+                ? 'Teste grátis'
+                : `${Math.min(subscription.trialUsed, TRIAL_PROJECTS)}/${TRIAL_PROJECTS} projetos grátis`
               : PLAN_DEFS[subscription.plan].name}
           </button>
           <button

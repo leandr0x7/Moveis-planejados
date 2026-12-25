@@ -37,7 +37,7 @@ const STATUS_LABEL: Record<NonNullable<SubscriptionState['status']>, string> = {
 /** Resumo da conta: quem está logado, plano atual e quanto do teste grátis já foi usado. */
 function AccountCard({ subscription }: { subscription: SubscriptionState }) {
   const isTrial = subscription.plan === 'gratis';
-  const used = Math.min(subscription.trialUsed, TRIAL_PROJECTS);
+  const used = Math.min(subscription.trialUsed ?? 0, TRIAL_PROJECTS);
   const { limits } = subscription;
   return (
     <div className="mb-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm">
@@ -64,7 +64,7 @@ function AccountCard({ subscription }: { subscription: SubscriptionState }) {
           <div className="flex justify-between text-xs text-slate-600">
             <span>Projetos de teste usados</span>
             <span className="font-semibold">
-              {used} de {TRIAL_PROJECTS}
+              {subscription.trialUsed === null ? '…' : used} de {TRIAL_PROJECTS}
             </span>
           </div>
           <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200">

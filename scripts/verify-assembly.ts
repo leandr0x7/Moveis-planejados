@@ -458,6 +458,21 @@ check(
   true,
 );
 
+// "Valor inclui…" só promete o que está no orçamento.
+const inclusionNote = (params: Partial<Parameters<typeof buildReport>[0]>) =>
+  buildReport({ ...reportParams, ...params, audience: 'cliente' }).notes.find((note) => note.startsWith('Valor inclui'));
+check('proposta sem montagem cobrada não promete montagem', inclusionNote({}), 'Valor inclui material, ferragens e corte sob medida.');
+check(
+  'proposta com montagem cobrada cita a montagem',
+  inclusionNote({ extras: [{ id: 'm', label: 'Montagem e instalação', value: 300 }] }),
+  'Valor inclui material, ferragens, corte sob medida e montagem do móvel.',
+);
+check(
+  'montagem a R$ 0 e sem ferragem: não promete nenhuma das duas',
+  inclusionNote({ hardwareSelections: [], extras: [{ id: 'm', label: 'Montagem', value: 0 }] }),
+  'Valor inclui material e corte sob medida.',
+);
+
 // Verificação explícita da regra de negócio: os números internos não podem
 // aparecer em NENHUM lugar do modelo do cliente, nem em texto.
 const clientJson = JSON.stringify(clientReport);

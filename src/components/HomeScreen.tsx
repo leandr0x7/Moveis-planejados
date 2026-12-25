@@ -43,7 +43,7 @@ export function HomeScreen({
   onOpenPlans,
   subscription,
 }: HomeScreenProps) {
-  const trialLeft = Math.max(TRIAL_PROJECTS - subscription.trialUsed, 0);
+  const trialLeft = Math.max(TRIAL_PROJECTS - (subscription.trialUsed ?? 0), 0);
   const { session } = useSession();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(isSupabaseConfigured);
@@ -63,7 +63,9 @@ export function HomeScreen({
   const planName = PLAN_DEFS[subscription.plan].name;
   const usage =
     subscription.plan === 'gratis'
-      ? `${subscription.trialUsed} de ${TRIAL_PROJECTS} projetos`
+      ? subscription.trialUsed === null
+        ? ''
+        : `${subscription.trialUsed} de ${TRIAL_PROJECTS} projetos`
       : subscription.currentPeriodEnd
         ? `renova ${formatDate(subscription.currentPeriodEnd)}`
         : '';
@@ -306,7 +308,7 @@ export function HomeScreen({
           </button>
         </div>
 
-        {isSupabaseConfigured && session && subscription.plan === 'gratis' ? (
+        {isSupabaseConfigured && session && subscription.plan === 'gratis' && subscription.trialUsed !== null ? (
           <button
             type="button"
             onClick={onOpenPlans}
