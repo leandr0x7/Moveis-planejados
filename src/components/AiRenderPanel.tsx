@@ -264,10 +264,13 @@ export function AiRenderPanel({
           <button
             type="button"
             onClick={() => setZoomed(true)}
-            className="block w-full overflow-hidden rounded-md"
+            className="relative block w-full overflow-hidden rounded-md"
             aria-label="Ampliar a imagem gerada"
           >
             <img src={result.url} alt="Imagem realista gerada por IA" className="w-full object-cover" />
+            <span className="absolute bottom-1.5 right-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white">
+              Imagem ilustrativa
+            </span>
           </button>
           <label className="flex items-center gap-2 text-xs text-slate-700">
             <input
@@ -279,8 +282,9 @@ export function AiRenderPanel({
             Usar no slide, no PDF e no link do cliente
           </label>
           <p className="text-[11px] leading-snug text-slate-400">
-            A IA pode mudar pequenos detalhes. Confira o móvel (portas, gavetas, puxadores) antes de
-            enviar ao cliente. O seu 3D continua guardado.
+            A IA pode mudar pequenos detalhes e a tonalidade da cor. É imagem ilustrativa: a cor final
+            segue o material orçado. Confira o móvel (portas, gavetas, puxadores) antes de enviar ao
+            cliente. O seu 3D continua guardado.
           </p>
           <button
             type="button"

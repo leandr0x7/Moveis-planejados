@@ -182,7 +182,9 @@ function drawCover(doc: jsPDF, report: ReportModel, cover: PdfSlide | undefined)
     setText(doc, 8.5, SLATE_500);
     const caption = wrap(doc, [cover.title, cover.note.trim()].filter(Boolean).join(' — '), CONTENT_WIDTH_MM);
     doc.text(caption, MARGIN_MM, y);
-    y += caption.length * 4 + 4;
+    y += caption.length * 4 + 3;
+    doc.text('Imagem ilustrativa · a cor final segue o material escolhido.', MARGIN_MM, y);
+    y += 5;
   }
 
   if (intro.length > 0) {

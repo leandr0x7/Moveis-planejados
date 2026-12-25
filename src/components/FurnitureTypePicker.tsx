@@ -10,7 +10,7 @@ import type { FormEvent } from 'react';
 import { computeAssembly, resolveStructuralThickness } from '../lib/assembly';
 import { computeAssembly3D } from '../lib/assembly3d';
 import { analyzeReferenceImage } from '../lib/aiReference';
-import { normalizeStyle } from '../lib/finishes';
+import { finishFromMaterial, normalizeStyle } from '../lib/finishes';
 import { readPhotoFile } from '../lib/photo';
 import {
   FURNITURE_FAMILIES,
@@ -91,6 +91,9 @@ export function FurnitureTypePicker({
   const [style, setStyle] = useState<FurnitureStyle>(() =>
     initialStyle ?? normalizeStyle(getFurnitureType(initialFurnitureType).defaultStyle),
   );
+  // Enquanto o usuário não mexe no acabamento à mão, a cor do corpo do móvel
+  // acompanha o material escolhido (quem pede MDF Branco vê o móvel branco).
+  const [styleTouched, setStyleTouched] = useState(Boolean(initialStyle));
   const [previewTab, setPreviewTab] = useState<PreviewTab>('referencia');
   const [errors, setErrors] = useState<string[]>([]);
   const [repeat, setRepeat] = useState('1');
@@ -151,9 +154,19 @@ export function FurnitureTypePicker({
     setWidth(String(definition.defaultModule.width_mm));
     setHeight(String(definition.defaultModule.height_mm));
     setDepth(String(definition.defaultModule.depth_mm));
-    setStyle(normalizeStyle(definition.defaultStyle));
+    // Corpo do móvel na cor do material escolhido; o resto (frente, puxador…)
+    // segue o padrão do modelo. Se o usuário já tinha mexido, respeita a escolha.
+    const base = normalizeStyle(definition.defaultStyle);
+    setStyle(styleTouched ? base : { ...base, structureFinish: finishFromMaterial(material) });
     setPreviewTab('referencia');
     setErrors([]);
+  }
+
+  function handleSelectMaterial(id: string) {
+    setMaterialId(id);
+    if (styleTouched) return;
+    const picked = materials.find((item) => item.id === id);
+    setStyle((current) => ({ ...current, structureFinish: finishFromMaterial(picked) }));
   }
 
   async function handleReferenceFile(file: File | undefined) {
@@ -172,6 +185,7 @@ export function FurnitureTypePicker({
       setHeight(String(suggestion.module.height_mm));
       setDepth(String(suggestion.module.depth_mm));
       setStyle(suggestion.style);
+      setStyleTouched(true);
       if (projectName.trim() === '') setProjectName(suggestion.name);
       setErrors([]);
       setRefMessage({
@@ -187,6 +201,7 @@ export function FurnitureTypePicker({
 
   function handleStyleChange(patch: Partial<FurnitureStyle>) {
     setStyle((current) => ({ ...current, ...patch }));
+    setStyleTouched(true);
     // Mexeu no acabamento: o que interessa agora é ver o 3D, não a foto.
     setPreviewTab('3d');
   }
@@ -511,7 +526,7 @@ export function FurnitureTypePicker({
             <label className="mb-1 mt-3 block text-xs font-medium text-slate-600">Material estrutural</label>
             <select
               value={materialId}
-              onChange={(event) => setMaterialId(event.target.value)}
+              onChange={(event) => handleSelectMaterial(event.target.value)}
               className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-sm outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-200"
             >
               {materials.map((item) => (

@@ -81,12 +81,17 @@ export function SlideShow({
             Nenhum ambiente para apresentar. Adicione um ambiente primeiro.
           </p>
         ) : scene.aiImage?.use ? (
-          <img
-            src={scene.aiImage.url}
-            alt={scene.title}
-            className="max-h-full max-w-full rounded-sm object-contain shadow-2xl"
-            draggable={false}
-          />
+          <div className="relative max-h-full max-w-full">
+            <img
+              src={scene.aiImage.url}
+              alt={scene.title}
+              className="max-h-full max-w-full rounded-sm object-contain shadow-2xl"
+              draggable={false}
+            />
+            <span className="absolute bottom-2 right-2 rounded bg-black/55 px-2 py-1 text-[11px] font-medium text-white">
+              Imagem ilustrativa · cor final conforme o material
+            </span>
+          </div>
         ) : scene.room ? (
           <div
             className="relative shadow-2xl"

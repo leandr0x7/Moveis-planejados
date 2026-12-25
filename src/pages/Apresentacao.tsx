@@ -136,12 +136,17 @@ export function Apresentacao() {
         {snapshot.slides.length > 0 && slide ? (
           <section>
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-              <img
-                src={slide.imageUrl}
-                alt={slide.title}
-                className="w-full"
-                style={{ aspectRatio: `${slide.widthPx} / ${slide.heightPx}` }}
-              />
+              <div className="relative">
+                <img
+                  src={slide.imageUrl}
+                  alt={slide.title}
+                  className="w-full"
+                  style={{ aspectRatio: `${slide.widthPx} / ${slide.heightPx}` }}
+                />
+                <span className="absolute bottom-2 right-2 rounded bg-black/55 px-2 py-1 text-[11px] font-medium text-white">
+                  Imagem ilustrativa · cor final conforme o material
+                </span>
+              </div>
               <div className="flex items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-slate-800">{slide.title}</p>
