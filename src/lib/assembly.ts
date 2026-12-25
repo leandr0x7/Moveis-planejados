@@ -10,7 +10,7 @@
  * Sistema de coordenadas: origem no canto SUPERIOR ESQUERDO do módulo,
  * eixo X para a direita, eixo Y para baixo, tudo em milímetros.
  */
-import { DOOR_GAP_MM, ROLE_ORIENTATION, SHELF_SETBACK_MM } from './furnitureTypes';
+import { DOOR_GAP_MM, ROLE_ORIENTATION, SHELF_SETBACK_MM, isDrawerBoxPart } from './furnitureTypes';
 import type {
   AssemblyPlacement,
   AssemblyResult,
@@ -279,7 +279,9 @@ export function computeAssembly(
 
   const structural = pieces.filter((piece) => piece.role !== 'outro');
   for (const piece of pieces) {
-    if (piece.role === 'outro') unplacedPieceIds.push(piece.id);
+    // Peças de caixa de gaveta são `outro` de propósito (ficam atrás da frente):
+    // não entram na montagem nem contam como "esquecimento de papel".
+    if (piece.role === 'outro' && !isDrawerBoxPart(piece.name)) unplacedPieceIds.push(piece.id);
   }
 
   if (moduleWidth === 0 || moduleHeight === 0) {

@@ -2336,6 +2336,46 @@ export function suggestDimensionsForRole(
   }
 }
 
+/** Comprimentos de corrediça disponíveis, em mm (maior primeiro). */
+const SLIDE_LENGTHS_MM = [550, 500, 450, 400, 350, 300, 250];
+/** Folga lateral para a corrediça, por lado, em mm. */
+const SLIDE_CLEARANCE_MM = 13;
+
+/**
+ * Nomes das peças que formam a CAIXA da gaveta (laterais, traseira e fundo),
+ * que ficam atrás da frente. Não aparecem na montagem 2D (o papel é `outro`),
+ * mas entram na lista de corte e no custo — é a marcenaria real da gaveta.
+ */
+export const DRAWER_BOX_PART_NAMES = ['Lateral de gaveta', 'Traseira de gaveta', 'Fundo de gaveta'] as const;
+const DRAWER_BOX_NAME_SET = new Set<string>(DRAWER_BOX_PART_NAMES);
+
+/** True quando a peça `outro` é parte de caixa de gaveta (gerada, não um esquecimento do usuário). */
+export function isDrawerBoxPart(name: string): boolean {
+  return DRAWER_BOX_NAME_SET.has(name);
+}
+
+/**
+ * Peças da caixa de UMA gaveta, dadas a largura interna do vão, a altura da
+ * frente e a profundidade do módulo. Mesma geometria do closet em grade.
+ */
+function drawerBoxTemplates(
+  interiorWidthMm: number,
+  drawerFrontHeightMm: number,
+  depthMm: number,
+  thicknessMm: number,
+): ComponentTemplate[] {
+  const t = thicknessMm;
+  const slideLength =
+    SLIDE_LENGTHS_MM.find((length) => length <= depthMm - 50) ?? SLIDE_LENGTHS_MM[SLIDE_LENGTHS_MM.length - 1];
+  const boxW = Math.max(interiorWidthMm - 2 * SLIDE_CLEARANCE_MM, 80);
+  const boxH = Math.max(drawerFrontHeightMm - 50, 60);
+  return [
+    { name: 'Lateral de gaveta', role: 'outro', quantity: 2, width_mm: roundMm(slideLength), height_mm: roundMm(boxH), depth_mm: roundMm(t) },
+    { name: 'Traseira de gaveta', role: 'outro', quantity: 1, width_mm: roundMm(Math.max(boxW - 2 * t, 40)), height_mm: roundMm(Math.max(boxH - 20, 40)), depth_mm: roundMm(t) },
+    { name: 'Fundo de gaveta', role: 'outro', quantity: 1, width_mm: roundMm(Math.max(boxW - 10, 40)), height_mm: roundMm(Math.max(slideLength - 10, 40)), depth_mm: roundMm(t) },
+  ];
+}
+
 /**
  * Gera a lista de peças de um móvel a partir do tipo, das medidas do módulo
  * e da espessura do material. Puro e determinístico: as mesmas entradas
@@ -2391,6 +2431,15 @@ export function buildTemplatePieces(
       quantity: item.quantity,
       ...dimensions,
     });
+
+    // Cada gaveta ganha a caixa completa (2 laterais + traseira + fundo), para
+    // a lista de corte e o custo baterem com a gaveta que a oficina monta.
+    if (item.role === 'gaveta_frente' && item.quantity > 0) {
+      const interiorWidth = module.width_mm - thickness * 2;
+      for (const box of drawerBoxTemplates(interiorWidth, dimensions.height_mm, module.depth_mm, thickness)) {
+        pieces.push({ ...box, quantity: box.quantity * item.quantity });
+      }
+    }
   }
 
   return pieces;
