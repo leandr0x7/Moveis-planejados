@@ -24,7 +24,7 @@ import {
 } from '../lib/assembly';
 import { LOCAL_HARDWARE, LOCAL_MATERIALS } from '../lib/catalogData';
 import { normalizeStyle } from '../lib/finishes';
-import { loadCatalog } from '../lib/catalogStore';
+import { loadCatalog, pickDefaultMaterialId } from '../lib/catalogStore';
 import { formatCurrency } from '../lib/format';
 import {
   ROLE_LABELS,
@@ -327,6 +327,8 @@ export function FurnitureBuilder() {
   }, [undo, redo]);
 
   const materialLookup = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
+  // Material padrão de projeto novo: base de estrutura, não o último cadastrado.
+  const defaultMaterialId = useMemo(() => pickDefaultMaterialId(materials), [materials]);
 
   const structuralThickness = useMemo(
     () =>
@@ -678,7 +680,7 @@ export function FurnitureBuilder() {
   }
 
   function handleImportPieces(rows: ImportedPiece[]) {
-    const materialId = structuralMaterialId || materials[0]?.id || '';
+    const materialId = structuralMaterialId || defaultMaterialId;
     const thickness = materialLookup.get(materialId)?.thickness_mm ?? 18;
     const created: FurniturePiece[] = rows.map((row) => ({
       id: generateId(),
@@ -1146,7 +1148,7 @@ export function FurnitureBuilder() {
         initialProjectName={projectName}
         initialFurnitureType={furnitureType}
         initialModule={module}
-        initialMaterialId={structuralMaterialId || materials[0]?.id || ''}
+        initialMaterialId={structuralMaterialId || defaultMaterialId}
         initialStyle={style}
         canCancel
         onCancel={() => {
@@ -1311,7 +1313,7 @@ export function FurnitureBuilder() {
             hasFronts={typeDefinition.doors > 0 || typeDefinition.drawers > 0 || furnitureType === 'personalizado'}
             onChangeStyle={handleChangeStyle}
             structuralThickness={structuralThickness}
-            defaultMaterialId={structuralMaterialId || materials[0]?.id || ''}
+            defaultMaterialId={structuralMaterialId || defaultMaterialId}
             selectedPieceId={selectedPieceId}
             warnings={assembly.warnings}
             movedPieceIds={movedPieceIds}
@@ -1556,7 +1558,7 @@ export function FurnitureBuilder() {
           mode={gridEditor}
           initialDrawing={gridDrawing}
           materials={materials}
-          defaultMaterialId={structuralMaterialId || materials[0]?.id || ''}
+          defaultMaterialId={structuralMaterialId || defaultMaterialId}
           initial={
             gridEditor === 'replace' && grid
               ? { name: moduleName, module, materialId: structuralMaterialId, spec: grid }

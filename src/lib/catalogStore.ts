@@ -86,6 +86,23 @@ async function requireUserId(): Promise<string> {
   return data.user.id;
 }
 
+/**
+ * Material padrão de um projeto NOVO. Prefere um material-base de estrutura
+ * (MDF/MDP branco de 15–18mm), não o item que o usuário acabou de cadastrar.
+ * Antes caía em `materials[0]`, que — por "próprios primeiro" — virava o último
+ * material criado: configuração silenciosa que o documento apontou.
+ */
+export function pickDefaultMaterialId(materials: Material[]): string {
+  if (materials.length === 0) return '';
+  const base = materials.filter((item) => !item.owner_id);
+  const pool = base.length > 0 ? base : materials;
+  const preferred =
+    pool.find((item) => /branco/i.test(item.name) && item.thickness_mm >= 15 && item.thickness_mm <= 18) ??
+    pool.find((item) => item.thickness_mm >= 15 && item.thickness_mm <= 18) ??
+    pool[0];
+  return preferred?.id ?? materials[0]?.id ?? '';
+}
+
 export async function loadCatalog(): Promise<LoadedCatalog> {
   if (isSupabaseConfigured && supabase) {
     const [materials, hardware] = await Promise.all([
