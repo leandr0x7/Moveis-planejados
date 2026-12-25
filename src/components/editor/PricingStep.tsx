@@ -260,7 +260,7 @@ export function PricingStep({
 
           {hardwareSuggestions.length > 0 ? (
             <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-              <p className="font-semibold">Sugestão pelo seu projeto</p>
+              <p className="font-semibold">Ferragens sugeridas pelo seu projeto</p>
               <ul className="mt-1.5 space-y-0.5">
                 {hardwareSuggestions.map((item) => (
                   <li key={item.hardware_id}>
@@ -271,12 +271,15 @@ export function PricingStep({
                   </li>
                 ))}
               </ul>
+              <p className="mt-1.5 text-amber-800">
+                Já entram no total automaticamente. Mudou as peças? Recalcule as quantidades.
+              </p>
               <button
                 type="button"
                 onClick={() => onApplyHardware(hardwareSuggestions)}
                 className="mt-2 rounded-md bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700"
               >
-                Aplicar ao orçamento
+                Recalcular pelas peças
               </button>
             </div>
           ) : null}
@@ -408,16 +411,38 @@ export function PricingStep({
         </section>
 
         <section className={cardClass}>
-          <h3 className="text-sm font-semibold text-slate-900">Só você vê</h3>
+          <h3 className="text-sm font-semibold text-slate-900">Como o preço é formado</h3>
+          <p className="mt-0.5 text-xs text-slate-500">Só você vê esta conta.</p>
           <dl className="mt-3 space-y-2 text-sm">
-            <div className="flex justify-between text-slate-600">
-              <dt>Custo de fabricação</dt>
-              <dd>{formatCurrency(quote.cost)}</dd>
+            <div className="flex justify-between text-slate-700">
+              <dt>
+                Chapas
+                <span className="ml-1 text-xs text-slate-400">
+                  {totalSheets} {totalSheets === 1 ? 'chapa' : 'chapas'}
+                </span>
+              </dt>
+              <dd className="font-medium">{formatCurrency(quote.budget.totalSheetsCost)}</dd>
+            </div>
+            {quote.budget.materialsBreakdown.length > 0 ? (
+              <ul className="-mt-1 space-y-0.5 pl-1 text-xs text-slate-400">
+                {quote.budget.materialsBreakdown.map((line) => (
+                  <li key={line.material_id} className="flex justify-between gap-2">
+                    <span className="truncate">
+                      {line.sheetsNeeded} × {formatCurrency(line.costPerSheet)} · {line.materialName}
+                    </span>
+                    <span className="shrink-0">{formatCurrency(line.totalCost)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="flex justify-between text-slate-700">
+              <dt>+ Ferragens</dt>
+              <dd className="font-medium">{formatCurrency(quote.budget.totalHardwareCost)}</dd>
             </div>
             {quote.extrasTotal > 0 ? (
-              <div className="flex justify-between text-slate-600">
-                <dt>Serviços cobrados</dt>
-                <dd>{formatCurrency(quote.extrasTotal)}</dd>
+              <div className="flex justify-between text-slate-700">
+                <dt>+ Serviços e extras</dt>
+                <dd className="font-medium">{formatCurrency(quote.extrasTotal)}</dd>
               </div>
             ) : null}
             <div
@@ -425,12 +450,12 @@ export function PricingStep({
                 quote.effectiveProfit < 0 ? 'text-red-600' : 'text-emerald-700'
               }`}
             >
-              <dt>Lucro</dt>
+              <dt>+ Lucro</dt>
               <dd>{formatCurrency(quote.effectiveProfit)}</dd>
             </div>
-            <div className="flex justify-between text-xs text-slate-400">
-              <dt>Chapas a comprar</dt>
-              <dd>{totalSheets}</dd>
+            <div className="mt-1 flex justify-between border-t border-slate-200 pt-2 text-slate-900">
+              <dt className="font-semibold">= Total do cliente</dt>
+              <dd className="font-bold">{formatCurrency(quote.total)}</dd>
             </div>
           </dl>
           {quote.effectiveProfit < 0 ? (

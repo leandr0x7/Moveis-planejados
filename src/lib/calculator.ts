@@ -17,6 +17,7 @@ import type {
   PieceAreaResult,
   SheetFitResult,
 } from '../types';
+import { computeCutPlan } from './cutPlan';
 
 // ---------------------------------------------------------------------------
 // Constantes de engenharia (parametrizáveis, mas com padrões de mercado)
@@ -167,12 +168,17 @@ function buildHardwareLookup(hardwareCatalog: Hardware[]): Map<string, Hardware>
 /**
  * Agrupa peças por material e calcula, para cada grupo, a área total,
  * o número de chapas necessárias e o custo correspondente.
+ *
+ * O número de chapas vem do MESMO encaixe (nesting) do plano de corte
+ * (`computeCutPlan`): o marceneiro compra as chapas que o plano usa, não uma
+ * contagem por tipo de peça — que superdimensiona, porque cada tipo passava a
+ * exigir pelo menos uma chapa inteira só para ele. Assim o custo bate com a
+ * lista de corte que vai para a oficina.
  */
 export function calculateMaterialsBreakdown(
   pieces: FurniturePiece[],
   materials: Material[],
   kerfMm: number = DEFAULT_CUTTING_KERF_MM,
-  wasteFactor: number = DEFAULT_SHEET_WASTE_FACTOR,
 ): MaterialBudgetLine[] {
   const materialLookup = buildMaterialLookup(materials);
   const groups = new Map<string, FurniturePiece[]>();
@@ -185,6 +191,19 @@ export function calculateMaterialsBreakdown(
     } else {
       groups.set(key, [piece]);
     }
+  }
+
+  // Chapas reais por material: o plano de corte encaixa todas as peças e
+  // devolve as chapas que realmente serão compradas.
+  const plan = computeCutPlan(pieces, materials, kerfMm);
+  const sheetsByMaterial = new Map<string, number>();
+  for (const sheet of plan.sheets) {
+    sheetsByMaterial.set(sheet.materialId, (sheetsByMaterial.get(sheet.materialId) ?? 0) + 1);
+  }
+  // Peça que não cabe na chapa do material: conta como uma chapa (conservador),
+  // para o custo não sumir quando algo não encaixa. A validação já alerta o caso.
+  for (const unit of plan.unplaced) {
+    sheetsByMaterial.set(unit.materialId, (sheetsByMaterial.get(unit.materialId) ?? 0) + 1);
   }
 
   const lines: MaterialBudgetLine[] = [];
@@ -207,7 +226,6 @@ export function calculateMaterialsBreakdown(
 
     let totalAreaM2 = 0;
     let totalPieceCount = 0;
-    let totalSheetsNeeded = 0;
 
     for (const piece of groupPieces) {
       const { totalAreaM2: pieceArea } = calculatePieceArea(
@@ -217,26 +235,18 @@ export function calculateMaterialsBreakdown(
       );
       totalAreaM2 += pieceArea;
       totalPieceCount += piece.quantity;
-
-      const fit = calculateSheetFit(
-        piece.width_mm,
-        piece.height_mm,
-        material.sheet_width_mm,
-        material.sheet_height_mm,
-        kerfMm,
-        wasteFactor,
-      );
-      totalSheetsNeeded += calculateSheetsNeeded(piece.quantity, fit.piecesPerSheet);
     }
+
+    const sheetsNeeded = sheetsByMaterial.get(materialId) ?? 0;
 
     lines.push({
       material_id: materialId,
       materialName: material.name,
       totalAreaM2: roundArea(totalAreaM2),
       totalPieceCount,
-      sheetsNeeded: totalSheetsNeeded,
+      sheetsNeeded,
       costPerSheet: roundMoney(material.cost_per_sheet),
-      totalCost: roundMoney(totalSheetsNeeded * material.cost_per_sheet),
+      totalCost: roundMoney(sheetsNeeded * material.cost_per_sheet),
     });
   }
 
@@ -300,12 +310,11 @@ export function calculateBudget(
   options?: { kerfMm?: number; wasteFactor?: number },
 ): BudgetResult {
   const kerfMm = options?.kerfMm ?? DEFAULT_CUTTING_KERF_MM;
-  const wasteFactor = options?.wasteFactor ?? DEFAULT_SHEET_WASTE_FACTOR;
   const safeMarginPercent = Number.isFinite(profitMarginPercent) && profitMarginPercent >= 0
     ? profitMarginPercent
     : 0;
 
-  const materialsBreakdown = calculateMaterialsBreakdown(pieces, materials, kerfMm, wasteFactor);
+  const materialsBreakdown = calculateMaterialsBreakdown(pieces, materials, kerfMm);
   const hardwareBreakdown = calculateHardwareBreakdown(hardwareSelections, hardwareCatalog);
 
   const totalSheetsCost = roundMoney(

@@ -14,7 +14,7 @@
  * torna qualquer ação reversível por Ctrl+Z / botão Desfazer — inclusive os
  * ajustes dos ambientes e dos preços.
  */
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   clearManualPositionsForPiece,
   computeAssembly,
@@ -854,6 +854,31 @@ export function FurnitureBuilder() {
       `remover ${hardwareName}`,
     );
   }
+
+  // Ferragens entram no orçamento sozinhas: ao chegar em "Preços" pela primeira
+  // vez num projeto sem ferragem nenhuma, as sugeridas (dobradiças, corrediças,
+  // puxadores…) já são aplicadas, para o total não sair errado por esquecimento.
+  // Roda uma vez por projeto; se o usuário remover alguma, não volta a inserir.
+  const hardwareAutoAppliedFor = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (step !== 'precos') return;
+    if (hardwareAutoAppliedFor.current === projectId) return;
+    if (hardwareSuggestions.length === 0) return; // ainda sem peças/sugestões
+    hardwareAutoAppliedFor.current = projectId;
+    // Só preenche quando ainda não há ferragem: o updater devolve o estado
+    // anterior nos demais casos, então não sobrescreve o que o usuário mexeu
+    // nem gera uma entrada de desfazer.
+    commit((previous) => {
+      if (previous.hardwareSelections.length > 0) return previous;
+      return {
+        ...previous,
+        hardwareSelections: hardwareSuggestions.map((item) => ({
+          hardware_id: item.hardware_id,
+          quantity: item.quantity,
+        })),
+      };
+    }, 'ferragens sugeridas');
+  }, [step, projectId, hardwareSuggestions, commit]);
 
   function handleAddExtra(label: string, value: number) {
     commit(

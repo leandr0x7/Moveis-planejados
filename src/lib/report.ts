@@ -12,7 +12,7 @@
  * `npm run verify` confere que nenhum valor interno vaza para ele — porque um
  * vazamento desses não quebra a tela, só o orçamento do marceneiro.
  */
-import { DEFAULT_CUTTING_KERF_MM, DEFAULT_SHEET_WASTE_FACTOR } from './calculator';
+import { DEFAULT_CUTTING_KERF_MM } from './calculator';
 import { ROLE_LABELS, getFurnitureType } from './furnitureTypes';
 import { calculateQuote } from './quote';
 import type { QuoteLine } from './quote';
@@ -243,7 +243,7 @@ function buildInternalSections(
     {
       id: 'chapas',
       title: 'Chapas por material',
-      hint: `Aproveitamento considerado: ${Math.round(DEFAULT_SHEET_WASTE_FACTOR * 100)}% · folga de serra: ${DEFAULT_CUTTING_KERF_MM}mm.`,
+      hint: `Chapas pelo plano de corte otimizado · folga de serra: ${DEFAULT_CUTTING_KERF_MM}mm.`,
       showMoney: true,
       rows: budget.materialsBreakdown.map((line) => ({
         label: line.materialName,
@@ -470,7 +470,7 @@ export function buildReport(params: BuildReportParams): ReportModel {
       marginValue: quote.effectiveProfit,
     },
     notes: [
-      `Aproveitamento de chapa: ${Math.round(DEFAULT_SHEET_WASTE_FACTOR * 100)}%. Folga de serra: ${DEFAULT_CUTTING_KERF_MM}mm.`,
+      `Nº de chapas pelo plano de corte otimizado (encaixe real das peças). Folga de serra: ${DEFAULT_CUTTING_KERF_MM}mm.`,
       'A margem é o que sobra entre o valor cobrado e o custo de fabricação (chapas + ferragens).',
       'Documento interno: não enviar ao cliente.',
     ],
