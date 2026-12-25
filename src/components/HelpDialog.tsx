@@ -49,7 +49,7 @@ const TOPICS: HelpTopic[] = [
       'Escolha o material da estrutura e o acabamento: cores prontas, esquemas de cor ou qualquer cor pelo círculo colorido.',
       'Clique em "Criar projeto".',
     ],
-    tips: ['"Do zero" começa vazio: você adiciona cada peça manualmente.', 'Tudo pode ser mudado depois, inclusive o acabamento.'],
+    tips: ['"Começar vazio" abre um projeto sem peças: você adiciona cada uma manualmente.', 'Tudo pode ser mudado depois, inclusive o acabamento.'],
   },
   {
     id: 'montar',
@@ -65,7 +65,7 @@ const TOPICS: HelpTopic[] = [
       'No 3D, arraste para girar o móvel, ou use os botões Frente, 3/4, Lado, Costas e 30°. Botão direito move a vista e o scroll aproxima. "Abrir" mostra portas e gavetas abrindo.',
       'Projeto com vários móveis (uma cozinha, um quarto)? Clique em "+ Módulo", escolha o móvel e, se quiser preencher um vão, digite o vão total: o sistema calcula quantos módulos iguais cabem. Troque de módulo pelos botões no topo.',
       'Aba "Corte": mostra como as peças se encaixam nas chapas, a fita de borda e baixa o plano de corte (PDF), as etiquetas das peças, a lista em CSV e o arquivo DXF para CNC.',
-      'Closet, estante ou guarda-roupa de parede a parede? Use "+ Por grade": descreva as colunas e o que tem em cada uma (nicho, cabide, gavetas, porta) e o sistema desenha, gera cada peça (inclusive as caixas das gavetas) e calcula as chapas. Se tiver um desenho do cliente, envie: a IA lê a estrutura e você só confere. "Editar grade" refaz tudo mantendo os valores que você já digitou.',
+      'Closet, estante ou guarda-roupa de parede a parede? Use "+ Closet sob medida": descreva as colunas e o que tem em cada uma (nicho, cabide, gavetas, porta) e o sistema desenha, gera cada peça (inclusive as caixas das gavetas) e calcula as chapas. Se tiver um desenho do cliente, envie: a IA lê a estrutura e você só confere. "Editar grade" refaz tudo mantendo os valores que você já digitou.',
       'Já tem a lista de peças em planilha? Em "Importar lista de peças (CSV)" use as colunas Peça;Comprimento;Largura;Quantidade.',
       '"Baixar 3D (GLB)" exporta o móvel em 3D para Blender, SketchUp e aplicativos de realidade aumentada.',
     ],

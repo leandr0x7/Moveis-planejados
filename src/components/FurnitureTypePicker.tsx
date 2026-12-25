@@ -142,9 +142,10 @@ export function FurnitureTypePicker({
   const familyTypes = getFamilyTypes(family);
 
   function handleSelectFamily(next: FurnitureFamilyId) {
+    // Trocar de aba só FILTRA os modelos daquele ambiente. O modelo escolhido e
+    // as medidas digitadas continuam até o usuário clicar em outro modelo — assim
+    // ninguém perde a seleção só por espiar outra aba.
     setFamily(next);
-    const first = getFamilyTypes(next)[0];
-    if (first) handleSelectType(first.id);
   }
 
   function handleSelectType(id: FurnitureTypeId) {
@@ -347,7 +348,7 @@ export function FurnitureTypePicker({
                   onClick={() => onBuildFromDrawing(refImage)}
                   className="mt-2 rounded-md bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-700"
                 >
-                  Montar a estrutura do desenho (por grade)
+                  Montar a estrutura do desenho (sob medida)
                 </button>
               </div>
             ) : null}

@@ -211,7 +211,7 @@ export function GridEditor({ mode, materials, initial, defaultMaterialId, initia
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
         <div>
           <h1 className="text-base font-semibold text-slate-900">
-            {mode === 'add' ? 'Novo móvel por grade' : 'Editar grade'}
+            {mode === 'add' ? 'Novo móvel sob medida' : 'Editar medidas'}
           </h1>
           <p className="text-xs text-slate-500">
             Descreva as colunas e o que tem em cada uma: o sistema desenha, calcula cada peça e o material.
@@ -311,7 +311,7 @@ export function GridEditor({ mode, materials, initial, defaultMaterialId, initia
                           {wall.name}
                         </button>
                       ))}
-                      <span className="w-full text-slate-500">Cada parede vira um módulo: monte uma, aplique e use "+ Por grade" para a outra.</span>
+                      <span className="w-full text-slate-500">Cada parede vira um módulo: monte uma, aplique e use "+ Closet sob medida" para a outra.</span>
                     </div>
                   ) : null}
                 </div>

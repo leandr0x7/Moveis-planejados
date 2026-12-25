@@ -413,7 +413,7 @@ export async function loadProject(projectId: string): Promise<LoadedProject> {
     manualPositions: (project.manual_positions as ManualPlacementMap | null) ?? {},
     scenes,
     quoteExtras: (project.quote_extras as QuoteExtra[] | null) ?? [],
-    showItemPrices: (project.show_item_prices as boolean | null) ?? true,
+    showItemPrices: (project.show_item_prices as boolean | null) ?? false,
     proposalIntro: (project.proposal_intro as string | null) ?? '',
     terms: project.terms ? normalizeTerms(project.terms as Partial<CommercialTerms>) : null,
     clientId: (project.client_id as string | null | undefined) ?? null,

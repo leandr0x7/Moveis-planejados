@@ -60,7 +60,6 @@ import type { BusinessInfo } from '../lib/report';
 import { ROOM_PRESETS, createRoomSetup } from '../lib/rooms';
 import { isSupabaseConfigured } from '../lib/supabaseClient';
 import { useHistoryState } from '../hooks/useHistoryState';
-import { validateProfitMargin } from '../lib/validation';
 import type {
   AmbientePhoto,
   AmbienteScene,
@@ -109,7 +108,7 @@ const STEPS: { id: Step; label: string }[] = [
 const CANVAS_TABS: { id: CanvasTab; label: string }[] = [
   { id: '3d', label: '3D' },
   { id: 'montado', label: 'Montado 2D' },
-  { id: 'pecas', label: 'Peças soltas' },
+  { id: 'pecas', label: 'Lista de peças' },
   { id: 'corte', label: 'Corte' },
 ];
 
@@ -259,7 +258,8 @@ export function FurnitureBuilder() {
 
   const [selectedPieceId, setSelectedPieceId] = useState<string | null>(null);
   const [profitMarginPercent, setProfitMarginPercent] = useState(30);
-  const [showItemPrices, setShowItemPrices] = useState(true);
+  // Marceneiro geralmente não quer expor o valor peça a peça: começa oculto.
+  const [showItemPrices, setShowItemPrices] = useState(false);
   const [proposalIntro, setProposalIntro] = useState('');
   const [terms, setTerms] = useState<CommercialTerms>(DEFAULT_TERMS);
   // O projeto já tem `terms` gravado no banco (para poder apagar ao voltar ao padrão).
@@ -919,8 +919,11 @@ export function FurnitureBuilder() {
   }
 
   function handleMarginChange(value: number) {
-    const check = validateProfitMargin(value);
-    setProfitMarginPercent(check.valid ? value : Math.min(Math.max(value || 0, 0), 500));
+    // Guarda o valor digitado como está (inclusive negativo), para o aviso de
+    // margem negativa aparecer em vez de ser zerado em silêncio. O cálculo trata
+    // margem negativa como 0, então nada quebra; o teto de 500% é respeitado.
+    if (!Number.isFinite(value)) return setProfitMarginPercent(0);
+    setProfitMarginPercent(Math.min(value, 500));
   }
 
   // -------------------------------------------------------------------------
@@ -1254,7 +1257,7 @@ export function FurnitureBuilder() {
             className="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
           >
             {subscription.plan === 'gratis'
-              ? `Teste ${Math.min(subscription.trialUsed, TRIAL_PROJECTS)}/${TRIAL_PROJECTS}`
+              ? `${Math.min(subscription.trialUsed, TRIAL_PROJECTS)}/${TRIAL_PROJECTS} projetos grátis`
               : PLAN_DEFS[subscription.plan].name}
           </button>
           <button
@@ -1362,7 +1365,7 @@ export function FurnitureBuilder() {
                 title="Closet, estante ou guarda-roupa de parede a parede, montado por colunas"
                 className="rounded-full border border-dashed border-slate-300 px-3 py-1 text-xs font-medium text-slate-600 hover:border-slate-500"
               >
-                + Por grade
+                + Closet sob medida
               </button>
               {grid ? (
                 <button

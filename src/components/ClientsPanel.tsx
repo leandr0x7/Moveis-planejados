@@ -35,6 +35,13 @@ export function ClientsPanel({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!editing || !editing.data.name.trim()) return;
+    // Telefone é opcional, mas se preenchido precisa ter dígitos de verdade:
+    // "abc" não pode virar um link de WhatsApp quebrado (wa.me/55).
+    const phoneDigits = editing.data.phone.replace(/\D/g, '');
+    if (editing.data.phone.trim() && (phoneDigits.length < 10 || phoneDigits.length > 13)) {
+      setError('Telefone inválido. Use DDD + número, ex.: (11) 98888-7777.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {

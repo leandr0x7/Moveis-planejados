@@ -155,7 +155,7 @@ export const FURNITURE_FAMILIES: FurnitureFamilyDefinition[] = [
   { id: 'quarto', name: 'Quarto', description: 'Cômodas e criados' },
   { id: 'banheiro', name: 'Banheiro', description: 'Gabinetes e espelheiras' },
   { id: 'escritorio', name: 'Escritório', description: 'Mesas, armários e estantes' },
-  { id: 'personalizado', name: 'Do zero', description: 'Monte peça por peça' },
+  { id: 'personalizado', name: 'Começar vazio', description: 'Monte peça por peça' },
 ];
 
 const ABRIR: FrontLayout = { doorMode: 'abrir' };

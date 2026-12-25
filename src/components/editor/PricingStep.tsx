@@ -468,7 +468,6 @@ export function PricingStep({
             Lucro desejado sobre o custo (%)
             <input
               type="number"
-              min={0}
               max={500}
               value={profitMarginPercent}
               onChange={(event) => onChangeMargin(Number(event.target.value))}
