@@ -103,6 +103,23 @@ export function pickDefaultMaterialId(materials: Material[]): string {
   return preferred?.id ?? materials[0]?.id ?? '';
 }
 
+/**
+ * Material do FUNDO (costas): o fundo não é estrutural e, na prática da oficina,
+ * sai em chapa fina (6mm), bem mais barata que os 15–18mm da estrutura. Procura
+ * uma chapa de até 6mm (preferindo MDF); se não houver nenhuma fina no catálogo,
+ * devolve '' e o fundo continua no material da estrutura (comportamento antigo).
+ */
+export function pickBackMaterialId(materials: Material[]): string {
+  const thin = materials.filter((item) => item.thickness_mm > 0 && item.thickness_mm <= 6);
+  if (thin.length === 0) return '';
+  const preferred =
+    thin.find((item) => !item.owner_id && item.type === 'mdf') ??
+    thin.find((item) => !item.owner_id) ??
+    thin.find((item) => item.type === 'mdf') ??
+    thin[0];
+  return preferred?.id ?? '';
+}
+
 export async function loadCatalog(): Promise<LoadedCatalog> {
   if (isSupabaseConfigured && supabase) {
     const [materials, hardware] = await Promise.all([
