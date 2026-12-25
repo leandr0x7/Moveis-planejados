@@ -144,7 +144,20 @@ Deno.serve(async (request: Request) => {
         generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.1, maxOutputTokens: 4000 },
       }),
     });
-    if (!response.ok) return json({ error: 'A IA não conseguiu ler o desenho.', code: 'upstream' }, 502);
+    if (!response.ok) {
+      const reason = (await response.text()).slice(0, 600);
+      console.error(`gemini ${MODEL} ${response.status}: ${reason}`);
+      if (/limit: 0|free_tier|billing/i.test(reason)) {
+        return json(
+          { error: 'A leitura do desenho por IA está sem cota: a conta Gemini do sistema está no plano gratuito. Ative o faturamento na conta Google para usar a IA.', code: 'no_quota' },
+          503,
+        );
+      }
+      if (response.status === 429) {
+        return json({ error: 'A IA atingiu o limite de uso por agora. Tente de novo daqui a alguns minutos.', code: 'busy' }, 503);
+      }
+      return json({ error: 'A IA não conseguiu ler o desenho.', code: 'upstream' }, 502);
+    }
 
     const data = (await response.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
     const raw = (data.candidates?.[0]?.content?.parts ?? []).map((part) => part.text ?? '').join('');

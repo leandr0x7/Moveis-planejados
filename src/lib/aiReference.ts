@@ -66,6 +66,13 @@ export async function analyzeReferenceImage(imageDataUrl: string): Promise<Refer
   const raw = (data ?? {}) as RawSuggestion;
   const type = FURNITURE_TYPES.find((item) => item.id === raw.furnitureType);
   if (!type) throw new Error(raw.error ?? 'A IA não reconheceu um móvel nessa imagem.');
+  // Não reconheceu um modelo pronto parecido: em vez de jogar para "Do zero"
+  // (projeto vazio, sem medidas nem corte), mantém a seleção atual e orienta.
+  if (type.id === 'personalizado') {
+    throw new Error(
+      'A IA não achou um modelo pronto parecido com essa imagem. Escolha um modelo abaixo e ajuste as medidas — ou use “Montar por grade” para um closet/estante sob medida.',
+    );
+  }
 
   return {
     furnitureType: type.id,
